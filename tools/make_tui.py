@@ -44,8 +44,8 @@ def T(classic, shadow=None):
 
 # ---- colours: the 1.x skin's (vst/layout.header.conf, sampled from the released pages) -------------------------------------
 INK = (23, 63, 53)            # captions: the dark green print on the orange
-BG = (234, 116, 0)
-PANEL = (216, 109, 10)
+BG = (236, 118, 0)
+PANEL = (246, 136, 14)       # a touch lighter than the page: the 1.x panel was darker (216, 109, 10) and read as brown
 EDGE = (66, 81, 160)
 BLUE = (29, 62, 175)          # panel titles
 BLUE_HI = (59, 100, 220)
@@ -501,7 +501,7 @@ def draw_frame(d, x, y, w, h, title):
     g = ImageDraw.Draw(im)
     o = 3 * S
     g.rounded_rectangle((o, o, o + w * S, o + h * S), 9 * S, fill=PANEL + (255,))
-    g.rounded_rectangle((o + S, o + S, o + w * S - S, o + h * S - S), 8 * S, outline=(224, 130, 40, 150), width=S)
+    g.rounded_rectangle((o + S, o + S, o + w * S - S, o + h * S - S), 8 * S, outline=(255, 170, 70, 120), width=S)
     g.rounded_rectangle((o, o, o + w * S, o + h * S), 9 * S, outline=(66, 81, 160, 255), width=5)
     im = im.resize((w + 6, h + 6), Image.LANCZOS)
     d._image.paste(im, (x - 3, y - 3), im)
@@ -740,7 +740,7 @@ def play_tab(fn, items):
     # the keys beside the display
     for key, cap, c, r in PLAY_KEYS:
         key_button(kids, key, 1044 + 88 * c, 66 + 84 * r, cap, w=88, h=84, r=20, size=14)
-    paste_logo(art, 1004, 168, 264, 65)
+    paste_logo(art, 1004, 196, 264, 65)
     boxes["sound_q"] = boxes["bank"] = (14, 8, 988, 78)
     sets = blocks_of(boxes, [["sound_q", "bank"], ["play_v1", "play_v2", "play_v3", "play_v4"],
                              ["fx_type", "fx_p1", "fx_p2", "fx_p3"], ["volume", "pan", "chorus"],
