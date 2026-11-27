@@ -28,3 +28,8 @@ Method: ~/mpc-vst-plugins-postlaunch/docs/SDK-PORTING.md. Examples: Welle, Acid,
 - **Favourites** (64) as the MPC's PRESET list, saved with a typed name (`favourites.dat` in the plugin folder, "CLF1"); +FAV, delete, -FAV/FAV+.
 - **Naming keyboard** (`kb_*` keys, `fav_name`, `kb_open`), **RANDOM** (`rand_sound`: random bank and sound), `ui_open` for the drawn pick-lists.
 - Still to do (skin phase): the MSEG/envelope picture, a tidier skin, Q-Link blocks of four.
+- 2026-11-28: native skin from `tools/make_tui.py` (Xenia's helpers, Clementine's 1.x pages and orange chassis; own logo plate rendered once to
+  `skin-src/logo-plate.png`). PLAY = one olive LCD (bank | sound, Play 1-4 sources and values) + Play knobs + RANDOM / +FAV / DELETE / FAV< / FAV> /
+  128+ keys; SOUNDS = bank and sound tiles under the same display (sound page stepper, RANDOM, +FAV); the other eight tabs are the 1.x pages.
+  Q-Links are blocks of four per printed row (sub-tabs of four blocks). Popups are drawn pick-lists on `ui_open`; the naming keyboard
+  (MAX 16 CHARS note) overlays PLAY and SOUNDS. SDK validator: 0 errors. Previews: `docs/skin-preview/`. Not on a device yet.

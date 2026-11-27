@@ -84,7 +84,8 @@ enum Role
 };
 
 constexpr int kFavSlots = 64;
-constexpr int kNameMax = PATCH_NAME_LEN;
+constexpr int kNameMax = kFavNameMax;   // generated (16): the engine's patch name
+static_assert(kFavNameMax == PATCH_NAME_LEN, "favourite names are the engine's patch names");
 constexpr int kPresetNames = 12;   // the built-in bank has 12 sounds (src/presets.h PRESET_COUNT)
 
 } // namespace

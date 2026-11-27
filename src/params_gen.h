@@ -4,6 +4,7 @@
 #include <vector>
 
 enum ParamFlags { kMomentary = 1, kText = 2, kLocal = 4, kReserved = 8, kNoAuto = 16 };
+static const int kFavNameMax = 16;   // characters of a favourite's name (the engine's patch name); the skin prints it next to the keyboard
 static const char kKbChars[] = "1234567890QWERTYUIOPASDFGHJKLZXCVBNM-";   // the character keys from kb_1; then space, delete, shift, cancel, save
 struct ParamSpec {
     enum Kind { Int, Choice };
@@ -348,7 +349,7 @@ static const std::vector<ParamSpec>& paramSpecs() {
     {"mod4_src2__open", "Open", ParamSpec::Int, 0, 1, 0, kReserved | kLocal | kNoAuto, {}},
     {"mod4_op__open", "Open", ParamSpec::Int, 0, 1, 0, kReserved | kLocal | kNoAuto, {}},
     {"mdelay_src__open", "Open", ParamSpec::Int, 0, 1, 0, kReserved | kLocal | kNoAuto, {}},
-    {"ui_open", "Open List", ParamSpec::Int, 0, 64, 0, kLocal | kNoAuto, {}},
+    {"ui_open", "Open List", ParamSpec::Int, 0, 73, 0, kLocal | kNoAuto, {}},
     {"sound_q", "Program", ParamSpec::Int, 0, 127, 0, kNoAuto, {}},
     {"sound_half", "Program Page", ParamSpec::Int, 0, 1, 0, kNoAuto, {}},
     {"fav_save", "+FAV", ParamSpec::Int, 0, 1, 0, kMomentary | kLocal | kNoAuto, {}},

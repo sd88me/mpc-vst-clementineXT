@@ -19,3 +19,4 @@ test/filter_run
 test/test_rom
 test/test_factory
 __pycache__/
+skins/
