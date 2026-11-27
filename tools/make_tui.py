@@ -88,9 +88,9 @@ def definitions():
     return out
 
 
-KNOB_SIZES = (52, 64, 68, 88)
-R_SIZE = {23: 52, 24: 52, 28: 64, 30: 68}
-BIG = 88                       # Play 1-4 on PLAY
+KNOB_SIZES = (64, 76, 80, 104)
+R_SIZE = {23: 64, 24: 64, 28: 76, 30: 80}
+BIG = 104                      # Play 1-4 on PLAY
 FOCUS = {"version": 1, "backgroundColour": "00000000", "outlineColour": "ff1676b2", "backgroundInset": 4.0, "outlineThickness": 2.0}
 FIELDS = set()                                         # (w, h) of every LCD field drawn (display_row)
 FIELD_KEY = {"bank_text": "bank", "patch_text": "sound_q"}   # the value a name's field steps (sound_q: one tick, one sound)
@@ -535,6 +535,8 @@ def place(items, art, d, kids, panels, boxes, only=None, dy=0):
             continue
         if f[3] == 148:
             cy = f[1] + ROW
+        else:
+            cy += 8
         if kind == "knob":
             size = R_SIZE[int(a["r"])]
             caption(d, cx, cy - size // 2 - 12, a["label"])
@@ -654,11 +656,11 @@ def play_tab(fn, items):
         panels.append(pick_panel(key, PARAMS[key]["options"]))
         if i:
             d.line((x, y1 + 10, x, 140), fill=(120, 140, 40), width=1)
-        cx, cy = x + q // 2, 236
-        caption(d, cx, 176, "PLAY %d" % (i + 1))
+        cx, cy = x + q // 2, 234
+        caption(d, cx, 170, "PLAY %d" % (i + 1))
         kids.append(entry("play_v%d knob" % (i + 1), "xknob%d" % BIG, {"version": 1, "handleName": "Data"},
                           "%d %d %d %d" % (cx - BIG // 2, cy - BIG // 2, BIG, BIG), remap=P("play_v%d" % (i + 1)), focus="Yes"))
-        boxes["play_v%d" % (i + 1)] = (cx - 56, 166, cx + 56, cy + BIG // 2 + 4)
+        boxes["play_v%d" % (i + 1)] = (cx - 60, 160, cx + 60, cy + BIG // 2 + 4)
     # the keys beside the display
     for key, cap, c, r in PLAY_KEYS:
         key_button(kids, key, 1044 + 88 * c, 62 + 84 * r, cap, w=88, h=84, r=20, size=14)
