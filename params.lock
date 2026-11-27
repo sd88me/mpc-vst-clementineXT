@@ -337,8 +337,6 @@ sound_q
 sound_half
 fav_save
 fav_delete
-fav_prev
-fav_next
 fav_text
 fav_name
 kb_open

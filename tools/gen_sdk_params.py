@@ -20,8 +20,6 @@ APPENDED = [
     ("sound_half", "Program Page", 0, 1, 0, "noauto"),             # 0: sounds 0-127, 1: 128-255
     ("fav_save", "+FAV", 0, 1, 0, "mom local noauto"),             # opens the naming keyboard on the current sound
     ("fav_delete", "Delete FAV", 0, 1, 0, "mom local noauto"),
-    ("fav_prev", "-FAV", 0, 1, 0, "mom local noauto"),
-    ("fav_next", "FAV+", 0, 1, 0, "mom local noauto"),
     ("fav_text", "Favourites", 0, 0, 0, "text local noauto"),     # "n / 64 SAVED"
     ("fav_name", "Name Entry", 0, 1023, 0, "text local noauto"),   # the name being typed (the value only changes so the host re-reads the text)
     ("kb_open", "Keyboard", 0, 1, 0, "local noauto"),

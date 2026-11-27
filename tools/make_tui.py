@@ -636,8 +636,7 @@ def generic_tab(name, fn, items):
 
 # ---- PLAY: one olive LCD (bank | sound, the four Play sources and values), the Play knobs under it, RANDOM and the favourite keys ------
 LCD_X0, LCD_X1, LCD_Y0 = 28, 972, 22
-PLAY_KEYS = [("rand_sound", "RANDOM", 0, 0), ("fav_save", "+ FAV", 1, 0), ("fav_delete", "DELETE", 2, 0),
-             ("fav_prev", "FAV <", 0, 1), ("fav_next", "FAV >", 1, 1), ("sound_half", "128 +", 2, 1)]
+PLAY_KEYS = [("rand_sound", "RANDOM", 0, 0), ("fav_save", "SAVE", 1, 0), ("fav_delete", "DELETE", 2, 0)]
 
 
 def play_tab(fn, items):
@@ -672,10 +671,10 @@ def play_tab(fn, items):
         boxes["play_v%d" % (i + 1)] = (cx - 60, 160, cx + 60, cy + BIG // 2 + 4)
     # the keys beside the display
     for key, cap, c, r in PLAY_KEYS:
-        key_button(kids, key, 1044 + 88 * c, 62 + 84 * r, cap, w=88, h=84, r=20, size=14)
-    paste_logo(art, 1004, 214, 264, 65)
-    boxes["sound_q"] = boxes["bank"] = boxes["sound_half"] = (14, 8, 988, 78)
-    sets = blocks_of(boxes, [["sound_q", "bank", "sound_half"], ["play_v1", "play_v2", "play_v3", "play_v4"],
+        key_button(kids, key, 1044 + 88 * c, 66 + 84 * r, cap, w=88, h=84, r=20, size=14)
+    paste_logo(art, 1004, 168, 264, 65)
+    boxes["sound_q"] = boxes["bank"] = boxes["sound_half"] = (14, 8, 988, 78)   # sound_half has no key: Q-Link 2 switches sounds 1-128 / 129-256
+    sets = blocks_of(boxes, [["sound_q", "sound_half", "bank"], ["play_v1", "play_v2", "play_v3", "play_v4"],
                              ["fx_type", "fx_p1", "fx_p2", "fx_p3"], ["volume", "pan", "chorus"],
                              ["alloc", "assign", "detune", "depan"], ["glide_on", "glide_type", "glide_mode", "glide_time"]])
     return pages_for("PLAY", fn, art, kids, panels, sets, keyboard_on=True), art
@@ -704,7 +703,7 @@ def banks_tab(fn):
     display_row(d, p.kids, 20, 998, 14, 62, [(310, "bank_text", "bank_prev", "bank_next"), (780, "patch_text", "program_prev", "program_next"),
                                               (998, "patch_page_text", "patch_page_prev", "patch_page_next")], 25)
     key_button(p.kids, "rand_sound", 1082, 38, "RANDOM", w=104, h=72, r=19, size=14)
-    key_button(p.kids, "fav_save", 1194, 38, "+ FAV", w=104, h=72, r=19, size=14)
+    key_button(p.kids, "fav_save", 1194, 38, "SAVE", w=104, h=72, r=19, size=14)
 
     def tile_on(w, h):
         im = Image.new("RGBA", (w, h), (0, 0, 0, 0))

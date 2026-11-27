@@ -266,10 +266,9 @@ int main(int argc, char** argv)
         Fake g;
         g.e->dispatcher(g.e, effGetProgramNameIndexed, 1, 0, nm, 0);
         CHECK(!std::strcmp(nm, "1 Zeta 9"), "a new instance lists '%s' too", nm);
-        // -FAV / FAV+ and delete
+        // delete: the favourite picked from the PRESET menu
         f.setPlain(idx("program"), 2); f.settle();
-        f.tap(idx("fav_next"));
-        CHECK(f.e->dispatcher(f.e, effGetProgram, 0, 0, nullptr, 0) == 1, "FAV+ goes to the only favourite");
+        f.e->dispatcher(f.e, effSetProgram, 0, 1, nullptr, 0); f.settle();
         f.tap(idx("fav_delete"));
         CHECK(clem_dbg_fav_count(f.e) == 0, "delete removes it");
         f.e->dispatcher(f.e, effGetProgramNameIndexed, 1, 0, nm, 0);

@@ -79,7 +79,7 @@ enum Role
     RText,         // a read-out: its text is the engine's, its value a counter
     RReserved,     // a 1.x popup flag: inert
     RUiOpen, RSoundQ, RSoundHalf,
-    RFavSave, RFavDelete, RFavPrev, RFavNext, RFavText, RFavName,
+    RFavSave, RFavDelete, RFavText, RFavName,
     RKbOpen, RKbKey, RRand
 };
 
@@ -209,14 +209,12 @@ public:
                     case RBankSlot: pushJob({JBankSlot, keyNumber(index), index}); break;
                     case RFavSave: pushJob({JFavSave, 0, index}); break;
                     case RFavDelete: pushJob({JFavDelete, 0, index}); break;
-                    case RFavPrev: pushJob({JFavStep, -1, index}); break;
-                    case RFavNext: pushJob({JFavStep, +1, index}); break;
                     case RRand: pushJob({JRand, 0, index}); break;
                     case RKbKey: pushJob({JKey, index - kbFirst_, index}); break;
                     case RStep: case RVerb: break;   // audio thread (below)
                     default: break;
                 }
-                if (r == RBankSlot || r == RFavSave || r == RFavDelete || r == RFavPrev || r == RFavNext || r == RRand || r == RKbKey)
+                if (r == RBankSlot || r == RFavSave || r == RFavDelete || r == RRand || r == RKbKey)
                     return;   // the worker runs it and drops the button back to 0 (not here: a host reads the value it just set)
                 break;
             }
@@ -372,8 +370,6 @@ private:
             else if (!std::strcmp(k, "sound_half")) { r = RSoundHalf; iSoundHalf_ = i; }
             else if (!std::strcmp(k, "fav_save")) r = RFavSave;
             else if (!std::strcmp(k, "fav_delete")) r = RFavDelete;
-            else if (!std::strcmp(k, "fav_prev")) r = RFavPrev;
-            else if (!std::strcmp(k, "fav_next")) r = RFavNext;
             else if (!std::strcmp(k, "fav_text")) { r = RFavText; iFavText_ = i; }
             else if (!std::strcmp(k, "fav_name")) { r = RFavName; iFavName_ = i; }
             else if (!std::strcmp(k, "kb_open")) { r = RKbOpen; iKbOpen_ = i; }
@@ -508,7 +504,7 @@ private:
     }
 
     // ---- jobs for the worker -------------------------------------------------------------------------------------------------
-    enum JobKind { JBank, JBankSlot, JFavSave, JFavDelete, JFavStep, JRand, JKey };
+    enum JobKind { JBank, JBankSlot, JFavSave, JFavDelete, JRand, JKey };
     struct Job { JobKind kind; int a; int param; };   // param: the momentary to drop back to 0 once it has run (-1: none)
     std::mutex jobMx_;
     std::vector<Job> jobs_;
@@ -548,7 +544,6 @@ private:
                 case JRand: randomSound(); break;
                 case JFavSave: openKeyboard(); break;
                 case JFavDelete: deleteFavourite(); break;
-                case JFavStep: stepFavourite(j.a); break;
                 case JKey: keyboardKey(j.a); break;
             }
             if (j.param >= 0 && j.kind != JBankSlot) store(j.param, 0.0f);   // (a bank tile shows whether it is the selected bank: syncTiles)
@@ -743,23 +738,6 @@ private:
             if (had) { favs_[(size_t)prog - 1] = Fav(); nameProgram(prog - 1); }
         }
         if (had) { favDirty_.store(true); displayDirty_.store(true); }
-    }
-
-    void stepFavourite(int dir)   // -FAV / FAV+: the next saved favourite (wraps)
-    {
-        int slot = currentProgram() - 1;   // -1 when "current sound"
-        int found = -1;
-        {
-            std::lock_guard<std::mutex> g(favMx_);
-            for (int k = 1; k <= kFavSlots && found < 0; ++k)
-            {
-                const int s = ((slot + dir * k) % kFavSlots + kFavSlots) % kFavSlots;
-                if (favs_[(size_t)s].used) found = s;
-            }
-        }
-        if (found < 0) return;
-        setProgram(found + 1);   // reset() loads it at the next block
-        displayDirty_.store(true);
     }
 
     // ---- the worker -----------------------------------------------------------------------------------------------------------

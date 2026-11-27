@@ -354,8 +354,6 @@ static const std::vector<ParamSpec>& paramSpecs() {
     {"sound_half", "Program Page", ParamSpec::Int, 0, 1, 0, kNoAuto, {}},
     {"fav_save", "+FAV", ParamSpec::Int, 0, 1, 0, kMomentary | kLocal | kNoAuto, {}},
     {"fav_delete", "Delete FAV", ParamSpec::Int, 0, 1, 0, kMomentary | kLocal | kNoAuto, {}},
-    {"fav_prev", "-FAV", ParamSpec::Int, 0, 1, 0, kMomentary | kLocal | kNoAuto, {}},
-    {"fav_next", "FAV+", ParamSpec::Int, 0, 1, 0, kMomentary | kLocal | kNoAuto, {}},
     {"fav_text", "Favourites", ParamSpec::Int, 0, 0, 0, kText | kLocal | kNoAuto, {}},
     {"fav_name", "Name Entry", ParamSpec::Int, 0, 1023, 0, kText | kLocal | kNoAuto, {}},
     {"kb_open", "Keyboard", ParamSpec::Int, 0, 1, 0, kLocal | kNoAuto, {}},
