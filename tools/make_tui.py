@@ -495,7 +495,16 @@ def new_art():
 
 
 def draw_frame(d, x, y, w, h, title):
-    d.rounded_rectangle((x, y, x + w, y + h), 9, fill=PANEL, outline=EDGE, width=2)
+    """The 1.x panel: a flat darker orange with a thin, soft blue line (about 1.3 px, antialiased) and a faint light line just inside it."""
+    S = 4
+    im = Image.new("RGBA", ((w + 6) * S, (h + 6) * S), (0, 0, 0, 0))
+    g = ImageDraw.Draw(im)
+    o = 3 * S
+    g.rounded_rectangle((o, o, o + w * S, o + h * S), 9 * S, fill=PANEL + (255,))
+    g.rounded_rectangle((o + S, o + S, o + w * S - S, o + h * S - S), 8 * S, outline=(224, 130, 40, 150), width=S)
+    g.rounded_rectangle((o, o, o + w * S, o + h * S), 9 * S, outline=(66, 81, 160, 255), width=5)
+    im = im.resize((w + 6, h + 6), Image.LANCZOS)
+    d._image.paste(im, (x - 3, y - 3), im)
     d.text((x + 20, y + 21), title, font=F(21, HFONT), fill=BLUE, anchor="lm")
 
 
