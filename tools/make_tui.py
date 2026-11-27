@@ -520,7 +520,8 @@ def caption(d, cx, cy, text):
 
 
 # Frames the 1.x pages left ragged (screen coordinates, as layout.conf): the LFO frames run the full width, ARP RESET gets half the bottom row.
-FRAME_FIX = {("LFO ARP", "LFO 1"): (10, 92, 1258, 148), ("LFO ARP", "LFO 2"): (10, 246, 1258, 148), ("LFO ARP", "ARP RESET"): (10, 554, 626, 148)}
+FRAME_FIX = {("MODIFIERS", "MODIFIER %d" % n): (x, 92, 308, 462) for n, x in ((1, 10), (2, 326), (3, 642), (4, 958))}
+FRAME_FIX.update({("MODIFIERS", "CONTROL DELAY"): (10, 560, 628, 148), ("LFO ARP", "LFO 1"): (10, 92, 1258, 148), ("LFO ARP", "LFO 2"): (10, 246, 1258, 148), ("LFO ARP", "ARP RESET"): (10, 554, 626, 148)})
 LOGO_FIX = {"LFO ARP": (805, 591, 300, 73), "MODIFIERS": (805, 602, 300, 73)}   # centred in the free half of the bottom row
 BIG_SIZE = {64: 76, 76: 88, 80: 96}      # knobs grow by one step when a tall panel has room to spare
 
@@ -641,9 +642,11 @@ def place(items, art, d, kids, panels, boxes, only=None, tab=None):
     return frames
 
 
-def rect_of(boxes, keys, pad=2):
+def rect_of(boxes, keys, pad=2, left=34):
+    """The outline of a Q-Link block. The MPC prints its "Q" tag inside the top-left corner (about 38 x 36 px): `left` leaves room beside the
+    first control so the tag does not cover its caption."""
     bs = [boxes[k] for k in keys]
-    return (max(0, min(b[0] for b in bs) - pad), max(0, min(b[1] for b in bs) - pad),
+    return (max(2, min(b[0] for b in bs) - left), max(0, min(b[1] for b in bs) - pad),
             min(1280, max(b[2] for b in bs) + pad), min(628, max(b[3] for b in bs) + pad))
 
 
@@ -741,7 +744,7 @@ def play_tab(fn, items):
     for key, cap, c, r in PLAY_KEYS:
         key_button(kids, key, 1044 + 88 * c, 66 + 84 * r, cap, w=88, h=84, r=20, size=14)
     paste_logo(art, 1004, 196, 264, 65)
-    boxes["sound_q"] = boxes["bank"] = (14, 8, 988, 78)
+    boxes["sound_q"] = boxes["bank"] = (36, 0, 988, 78)   # (the Q tag sits at the corner, clear of the bank arrow)
     sets = blocks_of(boxes, [["sound_q", "bank"], ["play_v1", "play_v2", "play_v3", "play_v4"],
                              ["fx_type", "fx_p1", "fx_p2", "fx_p3"], ["volume", "pan", "chorus"],
                              ["alloc", "assign", "detune", "depan"], ["glide_on", "glide_type", "glide_mode", "glide_time"]])
@@ -796,7 +799,7 @@ def banks_tab(fn):
     heading(326, 1262, 92, "Sounds")
     for n in range(28):                 # the engine lays the 28 tiles of a page out in two columns: left 1-14, right 15-28
         tile("patch_slot_%d" % (n + 1), 326 + (n % 2) * 470, 108 + (n // 2) * 36, 462, 33)
-    p.qgroup((8, 4, 1010, 72), ["patch_page_prev", "patch_page_next", "sound_q", "bank"])
+    p.qgroup((0, 0, 1010, 72), ["patch_page_prev", "patch_page_next", "sound_q", "bank"])
     keyboard(p.kids)
     return [p], art
 
