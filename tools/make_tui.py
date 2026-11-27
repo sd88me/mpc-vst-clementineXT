@@ -673,8 +673,8 @@ def play_tab(fn, items):
     for key, cap, c, r in PLAY_KEYS:
         key_button(kids, key, 1044 + 88 * c, 66 + 84 * r, cap, w=88, h=84, r=20, size=14)
     paste_logo(art, 1004, 168, 264, 65)
-    boxes["sound_q"] = boxes["bank"] = boxes["sound_half"] = (14, 8, 988, 78)   # sound_half has no key: Q-Link 2 switches sounds 1-128 / 129-256
-    sets = blocks_of(boxes, [["sound_q", "sound_half", "bank"], ["play_v1", "play_v2", "play_v3", "play_v4"],
+    boxes["sound_q"] = boxes["bank"] = (14, 8, 988, 78)
+    sets = blocks_of(boxes, [["sound_q", "bank"], ["play_v1", "play_v2", "play_v3", "play_v4"],
                              ["fx_type", "fx_p1", "fx_p2", "fx_p3"], ["volume", "pan", "chorus"],
                              ["alloc", "assign", "detune", "depan"], ["glide_on", "glide_type", "glide_mode", "glide_time"]])
     return pages_for("PLAY", fn, art, kids, panels, sets, keyboard_on=True), art
@@ -722,7 +722,8 @@ def banks_tab(fn):
 
     heading(14, 300, 92, "Banks")
     for i in range(12):
-        tile("bank_slot_%d" % (i + 1), 20, 108 + 41 * i, 276, 37)
+        tile("bank_slot_%d" % (i + 1), 20, 108 + 38 * i, 276, 34)
+    stepper(d, p.kids, 158, 584, 276, 38, "bank_page_text", "bank_page_prev", "bank_page_next")
     d.line((312, 84, 312, 616), fill=BLUE, width=2)
     heading(326, 1262, 92, "Sounds")
     for n in range(28):                 # the engine lays the 28 tiles of a page out in two columns: left 1-14, right 15-28
@@ -737,10 +738,10 @@ LAYOUT_TAB = {"PLAY": "GLOBAL"}
 
 
 # ---- offline preview: compose a tab the way the MPC draws it --------------------------------------------------------------
-SAMPLE = {"bank_text": "1  XT Factory", "patch_text": "12  Slow Air Pad", "patch_page_text": "PAGE 1/10", "fav_name": "Zeta 9_",
+SAMPLE = {"bank_text": "1  XT Factory A", "patch_text": "12  Slow Air Pad", "patch_page_text": "PAGE 1/5", "bank_page_text": "BANKS 1/2", "fav_name": "Zeta 9_",
           "play1": "Cutoff 1", "play2": "Resonance 1", "play3": "Wave Start", "play4": "Pan",
-          "bank_slot_1": "Clementine-XT", "bank_slot_2": "XT Factory", "bank_slot_3": "factory 1997", "bank_slot_4": "factory 1998",
-          "bank_slot_5": "factory 2000", "bank_slot_6": "paul nagle", "bank_slot_7": "the lab"}
+          "bank_slot_1": "Clementine-XT", "bank_slot_2": "XT Factory A", "bank_slot_3": "XT Factory B", "bank_slot_4": "factory 1997 A",
+          "bank_slot_5": "factory 1997 B", "bank_slot_6": "paul nagle A", "bank_slot_7": "paul nagle B"}
 
 
 def sample_text(key):

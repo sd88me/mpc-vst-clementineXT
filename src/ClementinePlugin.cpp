@@ -78,7 +78,7 @@ enum Role
     RStep,         // program_prev/next, bank_prev/next
     RText,         // a read-out: its text is the engine's, its value a counter
     RReserved,     // a 1.x popup flag: inert
-    RUiOpen, RSoundQ, RSoundHalf,
+    RUiOpen, RSoundQ,
     RFavSave, RFavDelete, RFavText, RFavName,
     RKbOpen, RKbKey, RRand
 };
@@ -102,6 +102,8 @@ public:
         hostAt_ = new std::atomic<long long>[(size_t)n];
         dirty_ = new std::atomic<bool>[(size_t)n];
         req_ = new std::atomic<int>[(size_t)n];
+        drop_ = new std::atomic<bool>[(size_t)n];
+        tile_.assign((size_t)n, false);
         lastFire_.assign((size_t)n, 0);
         textCache_.assign((size_t)n, std::string());
         textLive_.assign((size_t)n, false);
@@ -117,6 +119,7 @@ public:
             hostAt_[i].store(0);
             dirty_[i].store(false);
             req_[i].store(s.def);
+            drop_[i].store(false);
         }
         classify();
 
@@ -144,6 +147,7 @@ public:
         delete[] hostAt_;
         delete[] dirty_;
         delete[] req_;
+        delete[] drop_;
     }
 
     void prepare(double, int) override {}
@@ -166,8 +170,17 @@ public:
             {
                 lock_.lock();
                 E_->set_param(inst_, "state", st.c_str());
+                if (pushStored_.exchange(false))
+                {   // a project saved by this build: the parameter values it stored are the sound (the state text can lag a block behind a
+                    // value that was set just before the save), so they go on top: the sound number first (it loads the bank's sound), then every value
+                    engSet("program", getInt(iProgram_));
+                    for (int i = 0; i < numParams(); ++i) if (role_[(size_t)i] == RValue) engSet(paramSpecs()[(size_t)i].key, getInt(i));
+                }
+                syncFromEngineLocked(false);   // the stored values follow the engine in this block, not a worker pass later
                 lock_.unlock();
                 for (int i = 0; i < numParams(); ++i) dirty_[i].store(false);   // the loaded values are the sound: nothing to write
+                soundReq_.store(-1);   // and a sound asked for just before the load must not replace it
+                { std::lock_guard<std::mutex> g(jobMx_); jobs_.clear(); }   // nor a bank change
                 requestResync();
             }
         }
@@ -188,21 +201,27 @@ public:
             case RProgram:
                 hostAt_[index].store(nowMs(), std::memory_order_relaxed);
                 soundReq_.store(v);   // the request is captured here: a read-back must not be able to change what the host asked for
+                store(iSoundQ_, (float)(v & 127));   // and the Program Q-Link follows at once, so the two never disagree about what was asked
                 return;
             case RBank:
                 if (v == cur_[index].load()) return;
                 pushJob({JBank, v, -1});
                 hostAt_[index].store(nowMs());
                 return;
-            case RSoundQ: case RSoundHalf:
+            case RSoundQ:
                 hostAt_[index].store(nowMs(), std::memory_order_relaxed);
-                soundReq_.store(r == RSoundQ ? getInt(iSoundHalf_) * 128 + v : v * 128 + getInt(iSoundQ_));
+                {
+                    const int req = (cur_[iProgram_].load() >> 7) * 128 + v;   // one tick, one sound, in the half (A or B) the bank is on
+                    soundReq_.store(req);
+                    store(iProgram_, (float)req);   // Sound follows at once
+                }
                 return;
             default:   // momentary verbs: act on the rising edge, once per tap (a tap on a lit toggle arrives twice, ~130 ms apart)
             {
                 if (plain < 0.5f) return;
+                if (!tile_[(size_t)index]) drop_[index].store(true);   // the button falls back to 0 at the audio thread's next block
                 const long long now = nowMs();
-                if (now - lastFire_[(size_t)index] < 250) return;
+                if (now - lastFire_[(size_t)index] < 250) return;   // the second report of one tap
                 lastFire_[(size_t)index] = now;
                 switch (r)
                 {
@@ -215,7 +234,7 @@ public:
                     default: break;
                 }
                 if (r == RBankSlot || r == RFavSave || r == RFavDelete || r == RRand || r == RKbKey)
-                    return;   // the worker runs it and drops the button back to 0 (not here: a host reads the value it just set)
+                    return;   // a job (the audio thread: keyboard and favourites; the worker: files)
                 break;
             }
         }
@@ -274,6 +293,7 @@ public:
             if (outR) std::fill(outR, outR + ctx.numFrames, 0.0f);
             return;
         }
+        audioHousekeeping();
         applyDirty();
         if (ctx.transport.valid && ctx.transport.tempoValid && std::fabs(ctx.transport.bpm - lastBpm_) > 0.01)
         {
@@ -321,7 +341,8 @@ public:
     void dbgEngineSet(const char* key, const char* val) { lock_.lock(); E_->set_param(inst_, key, val); lock_.unlock(); requestResync(); }
     void dbgSettle()   // one synchronous worker pass (the test has no real time)
     {
-        runJobs();
+        audioHousekeeping();
+        runJobs(false);
         syncPass();
     }
     std::string dbgKeyboardName() { std::lock_guard<std::mutex> g(favMx_); return kbName_; }
@@ -329,6 +350,8 @@ public:
     bool dbgKeyboardOpen() const { return kbOpen_.load(); }
     std::string dbgFavName(int slot) { std::lock_guard<std::mutex> g(favMx_); char nm[PATCH_NAME_LEN + 1]; patch_get_name(&favs_[(size_t)slot].p, nm); return nm; }
 
+    std::mutex loadMx_;                      // held by the wrapped effSetChunk; the worker's read-back waits for it and skips while a state is pending
+    std::atomic<bool> pushStored_{false};   // set by the wrapped effSetChunk after an SDK chunk: reset() writes its values to the engine
     std::atomic<bool> loading_{false};   // set around an SDK chunk load (wrapped effSetChunk): the restored values are not edits
 
 private:
@@ -340,11 +363,13 @@ private:
     std::atomic<int>* cur_ = nullptr;             // the value the engine has (host-visible)
     std::atomic<long long>* hostAt_ = nullptr;    // when the host last moved it
     std::atomic<bool>* dirty_ = nullptr;
+    std::atomic<bool>* drop_ = nullptr;           // a momentary the host set: the audio thread lets it fall back to 0 at its next block
     std::atomic<int>* req_ = nullptr;             // the value the host asked for, until the audio thread has written it
     std::vector<long long> lastFire_;
+    std::vector<bool> tile_;                      // a tile's value is its lit state (syncTiles), not a button that falls back
     std::vector<std::string> textCache_;
     std::vector<bool> textLive_;
-    int iProgram_ = -1, iBank_ = -1, iSoundQ_ = -1, iSoundHalf_ = -1, iFavName_ = -1, iKbOpen_ = -1, iFavText_ = -1;
+    int iProgram_ = -1, iBank_ = -1, iSoundQ_ = -1, iFavName_ = -1, iKbOpen_ = -1, iFavText_ = -1;
     int kbFirst_ = -1;
 
     int find(const char* key) const { auto it = keyIdx_.find(key); return it == keyIdx_.end() ? -1 : it->second; }
@@ -367,7 +392,6 @@ private:
             if (s.flags & kReserved) r = RReserved;
             else if (!std::strcmp(k, "ui_open")) r = RUiOpen;
             else if (!std::strcmp(k, "sound_q")) { r = RSoundQ; iSoundQ_ = i; }
-            else if (!std::strcmp(k, "sound_half")) { r = RSoundHalf; iSoundHalf_ = i; }
             else if (!std::strcmp(k, "fav_save")) r = RFavSave;
             else if (!std::strcmp(k, "fav_delete")) r = RFavDelete;
             else if (!std::strcmp(k, "fav_text")) { r = RFavText; iFavText_ = i; }
@@ -378,10 +402,11 @@ private:
             else if (!std::strcmp(k, "program")) { r = RProgram; iProgram_ = i; }
             else if (!std::strcmp(k, "bank")) { r = RBank; iBank_ = i; }
             else if (startsWith(k, "bank_slot_")) r = RBankSlot;
-            else if (startsWith(k, "patch_slot_") || startsWith(k, "patch_page_")) r = RVerb;
+            else if (startsWith(k, "patch_slot_") || startsWith(k, "patch_page_") || startsWith(k, "bank_page_")) r = RVerb;
             else if (isStepTrigger(k)) r = RStep;
             else if ((s.flags & kText) && !(s.flags & kMomentary)) r = RText;
             role_[(size_t)i] = r;
+            tile_[(size_t)i] = r == RBankSlot || (r == RVerb && startsWith(k, "patch_slot_"));
         }
     }
     static bool isStepTrigger(const char* k)
@@ -419,7 +444,8 @@ private:
         bool any = soundReq_.load(std::memory_order_relaxed) >= 0;
         const int n = numParams();
         for (int i = 0; i < n && !any; ++i) any = dirty_[i].load(std::memory_order_relaxed);
-        if (!any || !lock_.tryLock()) return;
+        if (!any) return;
+        lock_.lock();   // (not tryLock: render() waits for this lock too, and a request must not be left pending a block)
         bool resync = false;
         unsigned changed = 0;
         int soundTarget = soundReq_.exchange(-1);
@@ -469,19 +495,20 @@ private:
                 default: break;
             }
         }
+        if (resync) syncFromEngineLocked(false);   // a new sound replaces every value: they are read back here, in the block that applied it
         lock_.unlock();
         notifySound(changed);
         if (resync) requestResync();
     }
     // The three parameters that name the sound (Sound, and the Program Q-Link's two) agree with the engine's program. Called with the engine
     // lock held. What the engine has is recorded in cur_; a displayed value is moved unless a newer host request is still waiting.
-    // Returns a mask of the parameters whose displayed value changed (bit 0 Sound, 1 Program, 2 Page), for notifySound().
+    // Returns a mask of the parameters whose displayed value changed (bit 0 Sound, 1 Program), for notifySound().
     unsigned reconcileSound(int prog)
     {
-        const int idxs[3] = {iProgram_, iSoundQ_, iSoundHalf_};
-        const int vals[3] = {prog, prog & 127, prog >> 7};
+        const int idxs[2] = {iProgram_, iSoundQ_};
+        const int vals[2] = {prog, prog & 127};
         unsigned mask = 0;
-        for (int k = 0; k < 3; ++k)
+        for (int k = 0; k < 2; ++k)
         {
             cur_[idxs[k]].store(vals[k]);
             if (soundReq_.load() >= 0 || getInt(idxs[k]) == vals[k]) continue;   // a newer request is waiting: it will reconcile
@@ -494,7 +521,6 @@ private:
     {
         if (mask & 1) notifyHostParameterChanged(iProgram_);
         if (mask & 2) notifyHostParameterChanged(iSoundQ_);
-        if (mask & 4) notifyHostParameterChanged(iSoundHalf_);
         if (mask) displayDirty_.store(true);
     }
     // Writes that change other values or the displayed names: after them the parameters are read back.
@@ -505,7 +531,8 @@ private:
 
     // ---- jobs for the worker -------------------------------------------------------------------------------------------------
     enum JobKind { JBank, JBankSlot, JFavSave, JFavDelete, JRand, JKey };
-    struct Job { JobKind kind; int a; int param; };   // param: the momentary to drop back to 0 once it has run (-1: none)
+    struct Job { JobKind kind; int a; int param; };
+    static bool cheapJob(JobKind k) { return k == JFavSave || k == JFavDelete || k == JKey; }   // run by the audio thread; the rest read files: the worker
     std::mutex jobMx_;
     std::vector<Job> jobs_;
     void pushJob(Job j)
@@ -514,13 +541,20 @@ private:
         if (jobs_.size() < 256) jobs_.push_back(j);
     }
     std::atomic<int> soundReq_{-1};   // the sound number the host asked for, until the audio thread has applied it
-    std::atomic<bool> resync_{false}, displayDirty_{false}, favDirty_{false}, kbDirty_{false};
+    std::atomic<bool> resync_{false}, displayDirty_{false}, favDirty_{false}, kbDirty_{false}, kbNotify_{false};
     void requestResync() { resync_.store(true); }
 
-    void runJobs()
+    void runJobs(bool cheap)
     {
         std::vector<Job> todo;
-        { std::lock_guard<std::mutex> g(jobMx_); todo.swap(jobs_); }
+        {
+            std::unique_lock<std::mutex> g(jobMx_, std::try_to_lock);   // (the audio thread never waits)
+            if (!g.owns_lock() && !cheap) g.lock();
+            if (!g.owns_lock()) return;
+            std::vector<Job> keep;
+            for (const Job& j : jobs_) (cheapJob(j.kind) == cheap ? todo : keep).push_back(j);
+            jobs_.swap(keep);
+        }
         for (const Job& j : todo)
         {
             switch (j.kind)
@@ -546,8 +580,24 @@ private:
                 case JFavDelete: deleteFavourite(); break;
                 case JKey: keyboardKey(j.a); break;
             }
-            if (j.param >= 0 && j.kind != JBankSlot) store(j.param, 0.0f);   // (a bank tile shows whether it is the selected bank: syncTiles)
         }
+    }
+    // Audio thread, before the value writes: buttons the host pressed fall back, the keyboard and favourite actions run, and what they changed
+    // (the keyboard's state, the name counter) is stored here, so a value never changes at a random moment later.
+    void audioHousekeeping()
+    {
+        const int n = numParams();
+        for (int i = 0; i < n; ++i) if (drop_[i].load(std::memory_order_relaxed) && drop_[i].exchange(false)) store(i, 0.0f);
+        runJobs(true);
+        publishKeyboard();
+    }
+    void publishKeyboard()
+    {
+        if (!kbDirty_.exchange(false)) return;
+        store(iKbOpen_, kbOpen_.load() ? 1.0f : 0.0f);
+        nameCounter_ = (nameCounter_ + 1) % 1024;
+        store(iFavName_, (float)nameCounter_);
+        kbNotify_.store(true);
     }
 
     // ---- RANDOM: a random bank and a random sound in it -----------------------------------------------------------------------
@@ -561,7 +611,8 @@ private:
         const int cb = engInt("bank", 0);
         if (n > 1 && b == cb) b = (b + 1 + (int)(rng_() % (unsigned)(n - 1))) % n;
         engSet("bank", b);
-        const int p = (int)(rng_() % (unsigned)(b == 0 ? kPresetNames : 256));   // the built-in bank has 12 sounds, the rest are init sounds
+        const int half = b > 0 ? (b - 1) % 2 : 0;   // bank b: 0 = built-in sounds, then A and B of each file
+        const int p = half * 128 + (int)(rng_() % (unsigned)(b == 0 ? kPresetNames : 128));   // the built-in bank has 12 sounds
         engSet("program", p);
         lock_.unlock();
         requestResync();
@@ -677,9 +728,9 @@ private:
     }
     void closeKeyboard() { if (kbOpen_.exchange(false)) kbDirty_.store(true); }
 
-    void keyboardKey(int k)   // worker; k = 0 .. 40: the characters, then space, delete, shift, cancel, save
+    void keyboardKey(int k)   // k = 0 .. 40: the characters, then space, delete, shift, cancel, save
     {
-        if (!kbOpen_.load()) return;
+        if (!kbOpen_.load()) { kbDirty_.store(true); return; }   // a keyboard shown by a restored kb_open = 1 with nothing behind it: any key closes it
         const int nchars = (int)sizeof kKbChars - 1;
         if (k == nchars + 3) { closeKeyboard(); return; }
         if (k == nchars + 4) { saveTyped(); return; }
@@ -756,8 +807,7 @@ private:
     {
         { std::lock_guard<std::mutex> g(stateMx_); pendingState_ = s; }
         ignoreProgUntil_.store(nowMs() + 2000);   // the host re-picks the saved program after a project load: the project's sound wins
-        kbOpen_.store(false);
-        kbDirty_.store(true);
+        kbOpen_.store(false);   // (no keyboard is open after a load; a restored kb_open = 1 is closed by the first key tap, see keyboardKey)
         stateReady_.store(true);
     }
 
@@ -766,7 +816,7 @@ private:
         while (!quit_.load(std::memory_order_relaxed))
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            runJobs();
+            runJobs(false);
             syncPass();
         }
     }
@@ -775,28 +825,29 @@ private:
     {
         if (!inst_) return;
         if (favDirty_.exchange(false)) writeFavourites();
-        if (kbDirty_.exchange(false))   // the keyboard opened or closed, or the typed name changed
+        if (kbNotify_.exchange(false))   // the keyboard opened or closed, or the typed name changed (the values were stored by the audio thread)
         {
-            store(iKbOpen_, kbOpen_.load() ? 1.0f : 0.0f);
             notifyHostParameterChanged(iKbOpen_);
-            nameCounter_ = (nameCounter_ + 1) % 1024;
-            store(iFavName_, (float)nameCounter_);
             notifyHostParameterChanged(iFavName_);
             displayDirty_.store(true);
         }
-        const bool full = resync_.exchange(false);
-        if (full)
         {
-            nbanks_ = std::max(1, engInt("nbanks", 1));
-            syncFromEngine(true);
-            syncTiles();
-            refreshTexts(true);
-            displayDirty_.store(true);   // the host call is made here, never on the audio thread
-        }
-        else
-        {
-            sweepValues();       // values the engine changed by itself (MIDI CC, program change)
-            if ((++sweep_ & 15) == 0) { syncTiles(); refreshTexts(false); }
+            std::lock_guard<std::mutex> loadGuard(loadMx_);
+            if (loading_.load() || stateReady_.load()) return;   // a project is loading: the restored values are not to be overwritten by a read-back
+            const bool full = resync_.exchange(false);
+            if (full)
+            {
+                nbanks_ = std::max(1, engInt("nbanks", 1));
+                syncFromEngine(true);
+                syncTiles();
+                refreshTexts(true);
+                displayDirty_.store(true);   // the host call is made here, never on the audio thread
+            }
+            else
+            {
+                sweepValues();       // values the engine changed by itself (MIDI CC, program change)
+                if ((++sweep_ & 15) == 0) { syncTiles(); refreshTexts(false); }
+            }
         }
         if (displayDirty_.exchange(false)) requestDisplayUpdate();
     }
@@ -805,9 +856,14 @@ private:
     // the finger), so a read-back never pulls it away mid-drag.
     void syncFromEngine(bool fresh)
     {
+        lock_.lock();
+        syncFromEngineLocked(fresh);
+        lock_.unlock();
+    }
+    void syncFromEngineLocked(bool fresh)   // the engine lock is held (the audio thread does this in the block that changed the sound)
+    {
         const long long now = nowMs();
         char buf[64];
-        lock_.lock();
         const auto& t = paramSpecs();
         for (int i = 0; i < (int)t.size(); ++i)
         {
@@ -823,9 +879,7 @@ private:
         buf[0] = 0;
         E_->get_param(inst_, "program", buf, sizeof buf);
         const int prog = std::atoi(buf);   // the engine's own number (the loop above skips a value the host just moved)
-        const unsigned changed = reconcileSound(prog);   // under the lock, so a sound change on the audio thread cannot slip between the read and this
-        lock_.unlock();
-        (void)changed;   // (a full read-back is followed by one display update, not by per-parameter notifications)
+        reconcileSound(prog);   // (a full read-back is followed by one display update, not by per-parameter notifications)
     }
 
     // Round-robin over the value parameters (24 per pass): a value the engine changed itself is stored and told to the host.
@@ -931,9 +985,11 @@ VstIntPtr clemDispatcher(AEffect* e, VstInt32 opcode, VstInt32 index, VstIntPtr 
         ClementinePlugin* p = static_cast<ClementinePlugin*>(e->object);
         if (value >= 4 && std::memcmp(ptr, "MPCP", 4) == 0)
         {
+            std::lock_guard<std::mutex> g(p->loadMx_);
             p->loading_.store(true);
             const VstIntPtr r = g_origDispatcher(e, opcode, index, value, ptr, opt);
             p->loading_.store(false);
+            if (r) p->pushStored_.store(true);
             return r;
         }
         return p->loadLegacy(static_cast<const char*>(ptr), (size_t)value) ? 1 : 0;

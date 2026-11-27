@@ -33,3 +33,8 @@ Method: ~/mpc-vst-plugins-postlaunch/docs/SDK-PORTING.md. Examples: Welle, Acid,
   128+ keys; SOUNDS = bank and sound tiles under the same display (sound page stepper, RANDOM, +FAV); the other eight tabs are the 1.x pages.
   Q-Links are blocks of four per printed row (sub-tabs of four blocks). Popups are drawn pick-lists on `ui_open`; the naming keyboard
   (MAX 16 CHARS note) overlays PLAY and SOUNDS. SDK validator: 0 errors. Previews: `docs/skin-preview/`. Not on a device yet.
+- 2026-11-28: banks the way the XT has them: every `.syx` file is two banks of 128 (A = sounds 1-128, B = 129-256). The engine counts "virtual banks"
+  (built-in sounds, then A and B of each file); `bank` (0..47) steps them, the bank tiles list them 12 a page (new bank pager), the Banks page shows
+  one half (5 pages of 28), the display reads "2  First B" and "10  Name". `program` stays 0..255 (frozen); `sound_q` (one tick, one sound) works
+  inside the current half; `sound_half` and FAV</FAV> were removed (unreleased). Keys: RANDOM, SAVE, DELETE.
+- Parameter changes that load a sound are read back on the audio thread, in the block that applied them, so a host reads settled values (host_sim: 40/40).

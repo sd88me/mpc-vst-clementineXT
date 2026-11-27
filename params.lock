@@ -334,7 +334,6 @@ mod4_op__open
 mdelay_src__open
 ui_open
 sound_q
-sound_half
 fav_save
 fav_delete
 fav_text
@@ -383,3 +382,6 @@ kb_shift
 kb_cancel
 kb_save
 rand_sound
+bank_page_prev
+bank_page_next
+bank_page_text

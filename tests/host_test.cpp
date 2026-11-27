@@ -17,6 +17,9 @@
 #include <thread>
 #include <vector>
 #include <unistd.h>
+#include <sys/stat.h>
+#include "patch.h"
+#include "syx.h"
 
 extern "C" AEffect* VSTPluginMain(audioMasterCallback);
 extern "C" void clem_dbg_settle(AEffect*);
@@ -147,6 +150,56 @@ int main(int argc, char** argv)
         CHECK(f.eng("state") == st, "popup flags and ui_open leave the sound alone");
     }
 
+    std::printf("A and B banks, as on the XT (a bank file is two banks of 128)\n");
+    {
+        // two bank files of 256 sounds: sound names "<file> A001".."B128"; the plugin folder is the test's scratch folder
+        mkdir((scratch + "/ROMS").c_str(), 0755);
+        for (const char* nm : {"First", "Second"})
+        {
+            std::string path = scratch + "/ROMS/" + nm + ".syx";
+            FILE* fp = std::fopen(path.c_str(), "wb");
+            for (int bb = 0; bb < 2; ++bb) for (int n = 0; n < 128; ++n)
+            {
+                patch_t p; patch_init(&p);
+                char name[32]; std::snprintf(name, sizeof name, "%s %c%03d", nm, bb ? 'B' : 'A', n + 1);
+                patch_set_name(&p, name);
+                uint8_t out[265]; int len = syx_write_single(&p, 0, bb, n, out);
+                std::fwrite(out, 1, (size_t)len, fp);
+            }
+            std::fclose(fp);
+        }
+        Fake f;
+        f.settle();
+        const int bank = idx("bank");
+        CHECK(std::atoi(f.eng("nbanks").c_str()) == 5, "two files make 5 banks: built-in, First A/B, Second A/B (%s)", f.eng("nbanks").c_str());
+        CHECK(f.eng("bank_text").find("First A") != std::string::npos, "the display names the bank half '%s'", f.eng("bank_text").c_str());
+        CHECK(f.param_text(idx("patch_text")).find("A001") != std::string::npos || f.eng("patch_text").find("First A001") != std::string::npos, "sound 1 of bank A (%s)", f.eng("patch_text").c_str());
+        f.setPlain(idx("sound_q"), 9); f.settle();
+        CHECK(f.eng("patch_text").find("A010") != std::string::npos, "the Program Q-Link picks within the half (%s)", f.eng("patch_text").c_str());
+        f.setPlain(bank, 2); f.settle();
+        CHECK(f.eng("bank_text").find("First B") != std::string::npos && std::atoi(f.eng("program").c_str()) == 128 + 9, "bank 2 is First B, same sound number (%s, program %s)", f.eng("bank_text").c_str(), f.eng("program").c_str());
+        CHECK(f.eng("patch_text").find("B010") != std::string::npos, "its sound reads '%s'", f.eng("patch_text").c_str());
+        f.setPlain(bank, 3); f.settle();
+        CHECK(f.eng("bank_text").find("Second A") != std::string::npos, "bank 3 is the next file's A");
+        f.e->setParameter(f.e, idx("sound_q"), 0.0f); f.settle();
+        CHECK(std::atoi(f.eng("program").c_str()) == 0 && f.eng("patch_text").find("Second A001") != std::string::npos, "and sound 1 of it (%s)", f.eng("patch_text").c_str());
+        // tiles: 12 bank tiles a page list A and B of each file; a tap browses, a sound tile selects
+        f.setPlain(idx("bank_slot_1"), 1); f.settle(); std::this_thread::sleep_for(std::chrono::milliseconds(350)); f.settle();
+        CHECK(f.param_text(idx("bank_slot_3")).find("First B") != std::string::npos, "tile 3 is '%s'", f.param_text(idx("bank_slot_3")).c_str());
+        CHECK(f.param_text(idx("bank_slot_5")).find("Second B") != std::string::npos && f.param_text(idx("bank_slot_6")).empty(), "tile 5 is '%s', tile 6 is empty", f.param_text(idx("bank_slot_5")).c_str());
+        f.tap(idx("bank_slot_3"));
+        CHECK(f.param_text(idx("patch_slot_1")).find("001") != std::string::npos && f.eng("patch_slot_1").find("First B001") != std::string::npos, "browsing First B lists B001 first (%s)", f.eng("patch_slot_1").c_str());
+        f.tap(idx("patch_slot_1"));
+        CHECK(f.eng("bank_text").find("First B") != std::string::npos && std::atoi(f.eng("program").c_str()) == 128, "tapping a sound there selects it (%s, program %s)", f.eng("bank_text").c_str(), f.eng("program").c_str());
+        CHECK(f.eng("patch_page_text") == "PAGE 1/5", "five pages of 28 cover a half (%s)", f.eng("patch_page_text").c_str());
+        CHECK(f.eng("bank_page_text") == "BANKS 1/1", "one page of bank tiles (%s)", f.eng("bank_page_text").c_str());
+        // RANDOM stays inside a half
+        bool inrange = true;
+        for (int i = 0; i < 8; ++i) { f.tap(idx("rand_sound")); int b = std::atoi(f.eng("bank").c_str()), p = std::atoi(f.eng("program").c_str()); int half = b > 0 ? (b - 1) % 2 : 0; if (p >> 7 != half) inrange = false; }
+        CHECK(inrange, "RANDOM picks a bank and a sound in that bank's half");
+        std::remove((scratch + "/ROMS/First.syx").c_str()); std::remove((scratch + "/ROMS/Second.syx").c_str());
+    }
+
     std::printf("tiles\n");
     {
         Fake f;
@@ -165,14 +218,14 @@ int main(int argc, char** argv)
     std::printf("the Program Q-Link reaches every sound (the 1.x one skipped the odd ones)\n");
     {
         Fake f;
-        const int q = idx("sound_q"), h = idx("sound_half");
+        const int q = idx("sound_q");
         int bad = 0;
         for (int k = 0; k < 128; ++k) { f.e->setParameter(f.e, q, (float)k / 127.0f); f.settle(); if (std::atoi(f.eng("program").c_str()) != k) { if (bad++ < 4) std::printf("    k=%d engine=%s\n", k, f.eng("program").c_str()); } }
         CHECK(bad == 0, "sound_q 0..127 selects programs 0..127, one each (%d wrong)", bad);
-        f.e->setParameter(f.e, h, 1.0f); f.e->setParameter(f.e, q, 5.0f / 127.0f); f.settle();
-        CHECK(std::atoi(f.eng("program").c_str()) == 133, "page 1 + 5 = program 133 (%s)", f.eng("program").c_str());
         f.setPlain(idx("program"), 201); f.settle();
-        CHECK(f.getPlain(q) == 73 && f.getPlain(h) == 1, "automating Sound = 201 moves the Q-Link params to %d + page %d", f.getPlain(q), f.getPlain(h));
+        CHECK(f.getPlain(q) == 73, "automating Sound = 201 moves the Program Q-Link to %d", f.getPlain(q));
+        f.e->setParameter(f.e, q, 5.0f / 127.0f); f.settle();
+        CHECK(std::atoi(f.eng("program").c_str()) == 133, "and a Q-Link tick then stays in that half (program %s)", f.eng("program").c_str());
         bool all = true;
         for (int p = 0; p < 256; p += 3) { f.setPlain(idx("program"), p); f.settle(); if (std::atoi(f.eng("program").c_str()) != p) { if (all) std::printf("    p=%d engine=%s\n", p, f.eng("program").c_str()); all = false; } }
         CHECK(all, "automating the Sound parameter selects any of the 256 programs");

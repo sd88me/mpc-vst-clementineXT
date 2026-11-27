@@ -267,7 +267,7 @@ static const std::vector<ParamSpec>& paramSpecs() {
     {"patch_slot_26", "SOUND 26", ParamSpec::Int, 0, 1, 0, kMomentary | kText | kNoAuto, {}},
     {"patch_slot_27", "SOUND 27", ParamSpec::Int, 0, 1, 0, kMomentary | kText | kNoAuto, {}},
     {"patch_slot_28", "SOUND 28", ParamSpec::Int, 0, 1, 0, kMomentary | kText | kNoAuto, {}},
-    {"bank", "Bank", ParamSpec::Int, 0, 23, 0, 0, {}},
+    {"bank", "Bank", ParamSpec::Int, 0, 47, 0, 0, {}},
     {"bank_prev", "Bank <", ParamSpec::Int, 0, 1, 0, kMomentary | kNoAuto, {}},
     {"bank_next", "Bank >", ParamSpec::Int, 0, 1, 0, kMomentary | kNoAuto, {}},
     {"play_v1", "Play 1", ParamSpec::Int, 0, 127, 0, 0, {}},
@@ -351,7 +351,6 @@ static const std::vector<ParamSpec>& paramSpecs() {
     {"mdelay_src__open", "Open", ParamSpec::Int, 0, 1, 0, kReserved | kLocal | kNoAuto, {}},
     {"ui_open", "Open List", ParamSpec::Int, 0, 73, 0, kLocal | kNoAuto, {}},
     {"sound_q", "Program", ParamSpec::Int, 0, 127, 0, kNoAuto, {}},
-    {"sound_half", "Program Page", ParamSpec::Int, 0, 1, 0, kNoAuto, {}},
     {"fav_save", "+FAV", ParamSpec::Int, 0, 1, 0, kMomentary | kLocal | kNoAuto, {}},
     {"fav_delete", "Delete FAV", ParamSpec::Int, 0, 1, 0, kMomentary | kLocal | kNoAuto, {}},
     {"fav_text", "Favourites", ParamSpec::Int, 0, 0, 0, kText | kLocal | kNoAuto, {}},
@@ -400,6 +399,9 @@ static const std::vector<ParamSpec>& paramSpecs() {
     {"kb_cancel", "Key Cancel", ParamSpec::Int, 0, 1, 0, kMomentary | kLocal | kNoAuto, {}},
     {"kb_save", "Key Save", ParamSpec::Int, 0, 1, 0, kMomentary | kLocal | kNoAuto, {}},
     {"rand_sound", "Random Sound", ParamSpec::Int, 0, 1, 0, kMomentary | kNoAuto, {}},
+    {"bank_page_prev", "Bank Page <", ParamSpec::Int, 0, 1, 0, kMomentary | kNoAuto, {}},
+    {"bank_page_next", "Bank Page >", ParamSpec::Int, 0, 1, 0, kMomentary | kNoAuto, {}},
+    {"bank_page_text", "Bank Page", ParamSpec::Int, 0, 1023, 0, kText | kNoAuto, {}},
     };
     return t;
 }

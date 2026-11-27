@@ -16,8 +16,7 @@ N_POPUPS = sum(1 for k in open(os.path.join(ROOT, "params.lock")).read().split()
 # Parameters added by the SDK build, after the 1.x ones. (key, name, min, max, default, flags)
 APPENDED = [
     ("ui_open", "Open List", 0, N_POPUPS, 0, "local noauto"),     # the drawn pick-lists: which one is open (0 = none), k + 1 = the k-th popup flag of the lock
-    ("sound_q", "Program", 0, 127, 0, "noauto"),                   # a Q-Link tick is one program (the 0..255 'program' skipped every other one)
-    ("sound_half", "Program Page", 0, 1, 0, "noauto"),             # 0: sounds 0-127, 1: 128-255
+    ("sound_q", "Program", 0, 127, 0, "noauto"),                   # a Q-Link tick is one sound of the current bank half (the 0..255 'program' skipped every other one)
     ("fav_save", "+FAV", 0, 1, 0, "mom local noauto"),             # opens the naming keyboard on the current sound
     ("fav_delete", "Delete FAV", 0, 1, 0, "mom local noauto"),
     ("fav_text", "Favourites", 0, 0, 0, "text local noauto"),     # "n / 64 SAVED"
@@ -28,6 +27,8 @@ APPENDED = [
                                                     ("kb_cancel", "Key Cancel"), ("kb_save", "Key Save"))] + [
     ("rand_sound", "Random Sound", 0, 1, 0, "mom noauto"),          # a random bank and a random sound in it
 ]
+APPENDED += [("bank_page_prev", "Bank Page <", 0, 1, 0, "mom noauto"), ("bank_page_next", "Bank Page >", 0, 1, 0, "mom noauto"),
+             ("bank_page_text", "Bank Page", 0, 1023, 0, "text noauto")]   # the bank tiles' pager (12 A/B banks a page)
 # Names shown to the host that differ from 1.x. Ids never change. "Sound" was a text read-out that could not be automated: the automatable
 # parameter is the sound number, so that is what carries the name now.
 RENAME = {"program": "Sound", "patch_name": "Sound Name", "patch_text": "Sound Text", "bank_text": "Bank Text", "bank": "Bank"}
@@ -72,6 +73,9 @@ def main():
             if p.get("display") == "string": fl.append("text")
             if p.get("momentary") or p.get("display") == "string" or p.get("step_of"): fl.append("noauto")
             lo, hi = p.get("min", 0), p.get("max", 0)
+            hi = 47 if k == "bank" else hi
+            if k == "bank":
+                hi = 47   # the bank stepper counts the XT's banks: the built-in sounds, then A and B of every file (24 files at most)
             if p.get("display") == "string" and not p.get("momentary"):
                 lo, hi = 0, 1023   # a read-out's value is a counter the plugin bumps when its text changes, so the host re-reads the text
             if "options" in p:
