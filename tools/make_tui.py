@@ -702,8 +702,8 @@ def banks_tab(fn):
     display(d, 20, 14, 998, 62)
     display_row(d, p.kids, 20, 998, 14, 62, [(310, "bank_text", "bank_prev", "bank_next"), (780, "patch_text", "program_prev", "program_next"),
                                               (998, "patch_page_text", "patch_page_prev", "patch_page_next")], 25)
-    key_button(p.kids, "rand_sound", 1082, 38, "RANDOM", w=104, h=72, r=19, size=14)
-    key_button(p.kids, "fav_save", 1194, 38, "SAVE", w=104, h=72, r=19, size=14)
+    for key, cap, cx in (("rand_sound", "RANDOM", 1058), ("fav_save", "SAVE", 1146), ("fav_delete", "DELETE", 1234)):
+        key_button(p.kids, key, cx, 38, cap, w=88, h=72, r=19, size=14)
 
     def tile_on(w, h):
         im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
