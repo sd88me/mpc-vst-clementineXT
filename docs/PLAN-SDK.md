@@ -38,3 +38,6 @@ Method: ~/mpc-vst-plugins-postlaunch/docs/SDK-PORTING.md. Examples: Welle, Acid,
   one half (5 pages of 28), the display reads "2  First B" and "10  Name". `program` stays 0..255 (frozen); `sound_q` (one tick, one sound) works
   inside the current half; `sound_half` and FAV</FAV> were removed (unreleased). Keys: RANDOM, SAVE, DELETE.
 - Parameter changes that load a sound are read back on the audio thread, in the block that applied them, so a host reads settled values (host_sim: 40/40).
+- 2026-11-28: skin layout pass (`plan()` in tools/make_tui.py): the controls of a panel are spread evenly across it (a 148-high panel is one row), taller panels
+  share the free height as equal gaps between rows and one knob size per page (a step bigger when every tall panel has room), the LFO frames run the full width
+  (LFO 1 on LFO 2's seven columns), ARP RESET and the logo share the bottom row.

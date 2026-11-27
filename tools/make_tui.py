@@ -88,7 +88,7 @@ def definitions():
     return out
 
 
-KNOB_SIZES = (64, 76, 80, 104)
+KNOB_SIZES = (64, 76, 80, 88, 96, 104)
 R_SIZE = {23: 64, 24: 64, 28: 76, 30: 80}
 BIG = 104                      # Play 1-4 on PLAY
 FOCUS = {"version": 1, "backgroundColour": "00000000", "outlineColour": "ff1676b2", "backgroundInset": 4.0, "outlineThickness": 2.0}
@@ -519,35 +519,102 @@ def caption(d, cx, cy, text):
     d.text((cx, cy), text, font=F(CAP, TIT_B), fill=INK, anchor="mm")
 
 
-def place(items, art, d, kids, panels, boxes, only=None, dy=0):
+# Frames the 1.x pages left ragged (screen coordinates, as layout.conf): the LFO frames run the full width, ARP RESET gets half the bottom row.
+FRAME_FIX = {("LFO ARP", "LFO 1"): (10, 92, 1258, 148), ("LFO ARP", "LFO 2"): (10, 246, 1258, 148), ("LFO ARP", "ARP RESET"): (10, 554, 626, 148)}
+LOGO_FIX = {"LFO ARP": (805, 591, 300, 73), "MODIFIERS": (805, 602, 300, 73)}   # centred in the free half of the bottom row
+BIG_SIZE = {64: 76, 76: 88, 80: 96}      # knobs grow by one step when a tall panel has room to spare
+
+
+def ctrl_extent(kind, size):
+    """(above, below): how far a control and its caption (and value) reach from the control's centre."""
+    if kind == "knob":
+        return size // 2 + 21, size // 2 + 24
+    if kind == "popup":
+        return 43, 22
+    return 38, 15
+
+
+FRAME_COLS = {("LFO ARP", "LFO 1"): 7}   # the same columns as LFO 2 below it (the last one stays empty)
+PLAN_GAP = [99.0]   # the smallest free gap over a page's tall panels if their knobs grew one step (decides the page's knob size)
+
+
+def plan(placed, frames, grow=False, tab=None):
+    """placed: [(index, kind, cx, cy, size)] -> {index: (cx, cy, size)}: the controls of each panel spread evenly (a 148-high panel is one row;
+    a taller one rows of controls with the free height shared out as equal gaps, bigger knobs when there is room)."""
+    out = {}
+    for fx, fy, fw, fh, title in frames:
+        mine = [p for p in placed if fx <= p[2] <= fx + fw and fy <= p[3] <= fy + fh]
+        if not mine:
+            continue
+        if fh <= 160:   # one row across the panel
+            mine.sort(key=lambda p: p[2])
+            cols = FRAME_COLS.get((tab, title), len(mine))
+            for i, (idx, kind, cx, cy, size) in enumerate(mine):
+                out[idx] = (fx + int(fw * (i + 0.5) / cols), fy + ROW, size)
+            continue
+        rows, cur = [], []
+        for p in sorted(mine, key=lambda p: p[3]):
+            if cur and p[3] - cur[0][3] > 45:
+                rows.append(cur)
+                cur = []
+            cur.append(p)
+        rows.append(cur)
+        rows = [sorted(r, key=lambda p: p[2]) for r in rows]
+
+        def place_rows(grow):
+            heights, sizes = [], []
+            for r in rows:
+                sz = [BIG_SIZE.get(p[4], p[4]) if grow and p[1] == "knob" else p[4] for p in r]
+                ext = [ctrl_extent(p[1], z) for p, z in zip(r, sz)]
+                heights.append((max(e[0] for e in ext), max(e[1] for e in ext)))
+                sizes.append(sz)
+            gap = (fh - 46 - sum(a + b for a, b in heights)) / (len(rows) + 1)
+            return gap, heights, sizes
+        gap, heights, sizes = place_rows(grow)
+        if any(p[1] == "knob" and p[4] in BIG_SIZE for p in mine):
+            PLAN_GAP[0] = min(PLAN_GAP[0], place_rows(True)[0])
+        y = fy + 40 + gap
+        for r, (above, below), sz in zip(rows, heights, sizes):
+            for i, (p, z) in enumerate(zip(r, sz)):
+                out[p[0]] = (fx + int(fw * (i + 0.5) / len(r)), int(y + above), z)
+            y += above + below + gap
+    return out
+
+
+def place(items, art, d, kids, panels, boxes, only=None, tab=None):
     """The layout.conf items of one page as art + native widgets. boxes[key] = the control's rectangle (caption to value) for the Q-Link blocks."""
-    frames = [(int(a["x"]), int(a["y"]) - Y0 + dy, int(a["w"]), int(a["h"]), a["title"]) for k, a in items if k == "frame"
-              and (only is None or a["title"] in only)]
+    frames = []
+    for k, a in items:
+        if k == "frame" and (only is None or a["title"] in only):
+            x, y, w, h = FRAME_FIX.get((tab, a["title"]), (int(a["x"]), int(a["y"]), int(a["w"]), int(a["h"])))
+            frames.append((x, y - Y0, w, h, a["title"]))
     for fx, fy, fw, fh, title in frames:
         draw_frame(d, fx, fy, fw, fh, title)
-
-    def frame_of(cx, cy):
-        for fx, fy, fw, fh, _ in frames:
-            if fx <= cx <= fx + fw and fy <= cy <= fy + fh:
-                return (fx, fy, fw, fh)
-    for kind, a in items:
-        if kind == "frame" or "cx" not in a and kind != "art":
+    placed = []
+    for idx, (kind, a) in enumerate(items):
+        if kind in ("knob", "popup", "toggle") and a.get("key") in PARAMS:
+            size = R_SIZE[int(a["r"])] if kind == "knob" else 0
+            placed.append((idx, kind, int(a["cx"]), int(a["cy"]) - Y0, size))
+    # the frames as laid out in layout.conf decide which panel a control belongs to; the new frames hold the same controls
+    orig = []
+    for k, a in items:
+        if k == "frame" and (only is None or a["title"] in only):
+            orig.append((int(a["x"]), int(a["y"]) - Y0, int(a["w"]), int(a["h"]), a["title"]))
+    def run(grow):
+        pos = {}
+        for (ox, oy, ow, oh, _), (fx, fy, fw, fh, t) in zip(orig, frames):
+            member = [p for p in placed if ox <= p[2] <= ox + ow and oy <= p[3] <= oy + oh]
+            pos.update(plan([(i, kd, cx - ox + fx, cy - oy + fy, sz) for i, kd, cx, cy, sz in member], [(fx, fy, fw, fh, t)], grow, tab))
+        return pos
+    PLAN_GAP[0] = 99.0
+    run(False)
+    pos = run(PLAN_GAP[0] >= 14)   # every tall panel of the page can take bigger knobs: they all do (one knob size across the page)
+    for idx, (kind, a) in enumerate(items):
+        if idx not in pos:
             continue
-        if kind == "art":
-            continue
-        cx, cy = int(a["cx"]), int(a["cy"]) - Y0 + dy
-        f = frame_of(cx, cy)
-        if f is None:
-            continue
-        key = a.get("key")
-        if key not in PARAMS:
-            continue
-        if f[3] == 148:
-            cy = f[1] + ROW
-        else:
-            cy += 8
+        cx, cy, size = pos[idx]
+        key = a["key"]
         if kind == "knob":
-            size = R_SIZE[int(a["r"])]
             caption(d, cx, cy - size // 2 - 12, a["label"])
             kids.append(entry(key, "xknob%d" % size, {"version": 1, "handleName": "Data"},
                               "%d %d %d %d" % (cx - size // 2, cy - size // 2, size, size), remap=P(key), focus="Yes"))
@@ -569,7 +636,8 @@ def place(items, art, d, kids, panels, boxes, only=None, dy=0):
             boxes[key] = (cx - 50, cy - 38, cx + 50, cy + 16)
     for kind, a in items:   # the logo plate of the page, in the corner the 1.x page left free
         if kind == "art" and only is None:
-            paste_logo(art, int(a["x"]), int(a["y"]) - Y0, int(a["w"]), int(a["h"]))
+            x, y, w, h = LOGO_FIX.get(tab, (int(a["x"]), int(a["y"]), int(a["w"]), int(a["h"])))
+            paste_logo(art, x, y - Y0, w, h)
     return frames
 
 
@@ -630,7 +698,7 @@ def generic_tab(name, fn, items):
     art = new_art()
     d = ImageDraw.Draw(art)
     kids, panels, boxes = [], [], {}
-    place(items, art, d, kids, panels, boxes)
+    place(items, art, d, kids, panels, boxes, tab=name)
     return pages_for(name, fn, art, kids, panels, blocks_of(boxes, BLOCKS[name])), art
 
 
@@ -644,7 +712,7 @@ def play_tab(fn, items):
     d = ImageDraw.Draw(art)
     kids, panels, boxes = [], [], {}
     # the lower half: Effect / Voices / Glide / Output panels from layout.conf
-    place(items, art, d, kids, panels, boxes, only=("EFFECT", "VOICES", "GLIDE", "OUTPUT"))
+    place(items, art, d, kids, panels, boxes, only=("EFFECT", "VOICES", "GLIDE", "OUTPUT"), tab="PLAY")
     # the display in its red bezel
     d.rounded_rectangle((12, 8, 988, 158), 16, fill=BEZEL, outline=BEZEL_DK, width=3)
     d.rounded_rectangle((20, 14, 980, 152), 10, fill=(40, 44, 30))
