@@ -147,6 +147,21 @@ int main(int argc, char** argv)
         CHECK(f.eng("state") == st, "popup flags and ui_open leave the sound alone");
     }
 
+    std::printf("tiles\n");
+    {
+        Fake f;
+        f.settle();
+        CHECK(f.getPlain(idx("bank_slot_1")) == 1 && f.getPlain(idx("bank_slot_2")) == 0, "the selected bank's tile is lit");
+        CHECK(f.param_text(idx("bank_slot_1")).size() > 2, "its text is the bank name '%s'", f.param_text(idx("bank_slot_1")).c_str());
+        f.setPlain(idx("program"), 0); f.settle();
+        CHECK(f.getPlain(idx("patch_slot_1")) == 1, "the current sound's tile is lit");
+        f.e->setParameter(f.e, idx("patch_slot_5"), 1.0f); f.settle();
+        std::this_thread::sleep_for(std::chrono::milliseconds(350)); f.settle();
+        CHECK(std::atoi(f.eng("program").c_str()) == 2, "tapping sound tile 5 (the engine lays tiles out in two columns) picks sound 3 (program %s)", f.eng("program").c_str());
+        CHECK(f.getPlain(idx("patch_slot_5")) == 1 && f.getPlain(idx("patch_slot_1")) == 0, "and the lit tile moves");
+        CHECK(f.param_text(idx("patch_slot_5")).find("003") != std::string::npos, "tile 5's text '%s'", f.param_text(idx("patch_slot_5")).c_str());
+    }
+
     std::printf("the Program Q-Link reaches every sound (the 1.x one skipped the odd ones)\n");
     {
         Fake f;

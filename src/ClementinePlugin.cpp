@@ -130,6 +130,7 @@ public:
         E_ = mpc_engine();
         inst_ = E_->create(folder_.c_str());   // <folder>/ROMS holds the user's ROM and sound banks; the engine creates it when missing
         if (inst_) { nbanks_ = std::max(1, engInt("nbanks", 1)); syncFromEngine(false); }
+        requestResync();   // the first worker pass reads everything back, including the tiles
         worker_ = std::thread(&ClementinePlugin::workerMain, this);
     }
 
@@ -465,7 +466,7 @@ private:
                 }
                 case RVerb:
                     E_->set_param(inst_, key, "1");   // a tap on a patch tile or page button
-                    store(i, 0.0f);
+                    if (!startsWith(key, "patch_slot_")) store(i, 0.0f);   // (a sound tile shows whether it is the current sound: syncTiles)
                     resync = true;
                     break;
                 default: break;
@@ -549,7 +550,7 @@ private:
                 case JFavStep: stepFavourite(j.a); break;
                 case JKey: keyboardKey(j.a); break;
             }
-            if (j.param >= 0) store(j.param, 0.0f);
+            if (j.param >= 0 && j.kind != JBankSlot) store(j.param, 0.0f);   // (a bank tile shows whether it is the selected bank: syncTiles)
         }
     }
 
@@ -809,13 +810,14 @@ private:
         {
             nbanks_ = std::max(1, engInt("nbanks", 1));
             syncFromEngine(true);
+            syncTiles();
             refreshTexts(true);
             displayDirty_.store(true);   // the host call is made here, never on the audio thread
         }
         else
         {
             sweepValues();       // values the engine changed by itself (MIDI CC, program change)
-            if ((++sweep_ & 15) == 0) refreshTexts(false);
+            if ((++sweep_ & 15) == 0) { syncTiles(); refreshTexts(false); }
         }
         if (displayDirty_.exchange(false)) requestDisplayUpdate();
     }
@@ -886,6 +888,30 @@ private:
         }
     }
     int sweepAt_ = 0;
+
+    // A tile's lit state is the engine's "<tile>_on" (the selected bank, the current sound): nothing reads it by itself, so it is copied into
+    // the tile's value here. A tile the host touched in the last 300 ms is left alone (its own tap shows first).
+    void syncTiles()
+    {
+        const auto& t = paramSpecs();
+        const long long now = nowMs();
+        char key[48], buf[16];
+        for (int i = 0; i < (int)t.size(); ++i)
+        {
+            const Role r = role_[(size_t)i];
+            if (r != RBankSlot && !(r == RVerb && startsWith(t[(size_t)i].key, "patch_slot_"))) continue;
+            std::snprintf(key, sizeof key, "%s_on", t[(size_t)i].key);
+            lock_.lock();
+            buf[0] = 0;
+            const int got = E_->get_param(inst_, key, buf, sizeof buf);
+            lock_.unlock();
+            if (got <= 0 || !buf[0]) continue;
+            const int on = std::atoi(buf) ? 1 : 0;
+            if (on == getInt(i) || now - hostAt_[i].load(std::memory_order_relaxed) < 300) continue;
+            store(i, (float)on);
+            notifyHostParameterChanged(i);
+        }
+    }
 
     // A read-out's value is a counter: bump it when its text changed, so the host asks for the text again.
     void refreshTexts(bool force)
