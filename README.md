@@ -2,10 +2,8 @@
 
 💬 Questions or feedback? Join the [Open MPC Discord](https://discord.gg/sRRysZSgu3).
 
-> **MPC OS.** This release works on **MPC OS 3.x**. On MPC OS 2.x it loads and plays from the Q-Links, but its touchscreen
-> page stays empty until a release with a compatible skin is published. The [catalog](https://sd88me.github.io/mpc-vst-plugins/)
-> shows which MPC OS each release works on, and the installers warn before putting a 3.x-only plugin on a 2.x device.
-> See [MPC OS 2.x vs 3.x](https://github.com/sd88me/mpc-vst-plugins#mpc-os-2x-vs-3x) in the main repo.
+> **MPC OS.** 2.x of the plugin needs **MPC OS 3.x**; its screen does not work on MPC OS 2.x. The
+> [catalog](https://sd88me.github.io/mpc-vst-plugins/) shows which MPC OS each release works on.
 
 A wavetable synthesizer for Akai MPC OS standalone devices (Force, MPC Live / Live II, One, X, Key 61), built as a native VST2
 instrument with its own screen skin and Q-Link pages. It plays the way the Waldorf Microwave II and Microwave XT did: two wavetable
@@ -15,82 +13,76 @@ chain of effects, in ten voices at the original's 40 kHz internal rate. It loads
 *Clementine-XT is an independent project. The XT in the name is a nod to the Microwave XT (and, like Surge XT, reads as "extended").
 It is not affiliated with or endorsed by Waldorf. See [Acknowledgements](#acknowledgements-and-legal).*
 
-<img width="320" height="200" alt="2026-10-03T100137025Z" src="https://github.com/user-attachments/assets/12290db3-6f89-4ede-8aff-eeb6300d532d" />
-<img width="320" height="200" alt="2026-10-03T100140464Z" src="https://github.com/user-attachments/assets/5819ae12-31b5-4e44-9968-a3ae151e8432" />
-<img width="320" height="200" alt="2026-10-03T100147890Z" src="https://github.com/user-attachments/assets/281464ab-4f28-4764-b941-c22e51cd1684" />
+<img width="640" alt="Clementine-XT, the PLAY page" src="docs/img/clementine-xt.png" />
 
 ## What you need
 
-- A first-generation MPC OS standalone device (32-bit ARM): Force, MPC Live / Live II, MPC One, MPC X or MPC Key 61. Tested on a Force
-  running MPC OS 5.0.17; the others are untested.
-- The OpenMPC Plugin Manager, or root (SSH) access to the device. Installing plugins this way is unofficial, so back up first and use it at your own risk.
+- An MPC OS standalone device: Force, MPC Live / Live II / Live III, One, X or Key.
+- The OpenMPC Plugin Manager, root (SSH) access, or an MPC OS that loads plugin folders from `VST2 Plugins`. Installing plugins this
+  way is unofficial, so back up first and use it at your own risk.
 - **Optional but recommended: your own copy of the Microwave II ROM.** The plugin does not include one (see below). Without it you get
   12 built-in sounds on an original set of wave tables; with it you get the real waves and can load the instrument's factory banks.
 
 ## Install
 
-Clementine-XT comes in one plugin format only: the older format, for plugins listed in `MPC.settings` (32-bit MPCs). There is no
-SDK-format zip for copying into `VST2 Plugins`. Install it one of two ways:
+Pick one way:
 
-- **With the OpenMPC Plugin Manager:** install Clementine-XT from it. Its **Your ROMs and files** step can then add your ROM and
-  sound banks (see below).
-- **By hand over SSH:**
-  1. Download `Clementine-XT-<version>-mpc-armv7.zip`, unzip it and copy the folder to the device:
-     `scp -r Clementine-XT-<version> root@<device-ip>:/tmp/`
-  2. Run the installer: `ssh root@<device-ip> sh /tmp/Clementine-XT-<version>/install.sh`
-     It stops MPC (save your project first), copies the plugin to `/sdcard/Synths/sd88me - VST - Clementine-XT/`, backs up
-     `MPC.settings`, adds the plugin to MPC's list and starts MPC again. Running it again upgrades in place and keeps your files.
+- **OpenMPC Plugin Manager:** install Clementine-XT from it. Its **Your ROMs and files** step can then add your ROM and sound banks.
+- **Install script over SSH:** download the zip for your device (`-mpc-armv7.zip` for Force, Live, Live II, One, X and Key;
+  `-mpc-aarch64.zip` for 64-bit MPCs such as the Live III), unzip it, copy the folder to the device and run
+  `sh install.sh` there. It stops MPC (save your project first), keeps your own files, and starts MPC again. `INSTALL.md` in the zip
+  has the details and how to uninstall.
+- **By hand, on an MPC OS that reads `VST2 Plugins`:** unzip `-mpc-sdk.zip` and copy the folder `sd88me - VST - Clementine-XT` into
+  `VST2 Plugins` at the root of a drive, then restart the MPC. When upgrading by hand, keep your `ROMS` folder and `favourites.dat`.
 
-  `INSTALL.md` in the zip has the manual route and how to uninstall.
+Then, on a track, add **Clementine-XT** from the plugin browser.
 
-Then, on a track, add **Clementine-XT** from the plugin browser (Instruments). The screen appears in the plugin view and the Q-Links
-follow the page.
+**Upgrading from 0.9.x.** It is the same plugin to the MPC, so projects keep their track and sound, and the installers keep your
+`ROMS` folder. The new screen groups sound banks differently (see below), so automation recorded on the **Bank** control in 0.9.x
+may select another bank.
 
 ## Your ROM and sound banks
 
-The plugin makes a folder called `ROMS` inside its own folder on first load
-(`/sdcard/Synths/sd88me - VST - Clementine-XT/ROMS/`). Everything of your own goes there; upgrades and uninstalls leave it alone.
-If you installed with the OpenMPC Plugin Manager, its **Your ROMs and files** step can do this for you: it checks each file before copying it into the right folder (the rules are in `userfiles.json`). If you installed with `install.sh`, copy the files by hand with `scp` or the MPC's file browser.
+The plugin makes a folder called `ROMS` inside its own folder (`sd88me - VST - Clementine-XT/ROMS/`) on first load. Everything of
+your own goes there; the installers leave it alone. The Plugin Manager's **Your ROMs and files** step checks each file before
+copying it (the rules are in `userfiles.json`).
 
-- **Waves and wave tables:** copy your Microwave II ROM dump into `ROMS`, either the two 128 KB chip images (for example `lower_Am29F010.bin`
-  and `upper_Am29F010.bin`; any `.bin` names work) or one 256 KB image. Restart the plugin (add a fresh
-  instance) and the 506 original waves and the factory wave tables load. Tables 28–51 are computed by the plugin itself, so they
-  work whatever the chips hold.
-- **Factory sounds:** nothing more to add. With the ROM in place the plugin also decodes the 256 factory sounds from it and offers them as
-  the bank "XT Factory" (the first bank on the SOUNDS tab).
-- **Sound banks:** copy any Microwave II/XT `.syx` file (a single sound or a whole bank dump) into `ROMS`. Each file appears as a bank on the
-  SOUNDS tab, named after the file (a file called `Factory.syx` is the bank "Factory").
-- **No ROM:** the built-in bank (12 sounds) plays on an original open set of wave tables. Sounds that use the original tables will sound
-  different from the instrument.
+- **Waves and wave tables:** your Microwave II ROM dump, either the two 128 KB chip images (any `.bin` names) or one 256 KB image.
+  Add a fresh instance and the 506 original waves and the factory wave tables load. Tables 28–51 are computed by the plugin itself.
+- **Factory sounds:** with the ROM in place the plugin decodes the 256 factory sounds from it and offers them as **XT Factory**.
+- **Sound banks:** any Microwave II/XT `.syx` file (one sound or a whole bank dump), named after the file. As on the instrument, a
+  file is two banks of 128 sounds, **A** and **B**.
+- **No ROM:** the built-in bank (12 sounds) plays on an original open set of wave tables.
 
 You must own the instrument or have the right to use its ROM. The project does not provide it and will not help find it.
 
 ## Using it
 
-The skin has ten tabs. Each tab has Q-Link sub-pages (the name of the first one shows in the tab strip); the Q-Link knobs always control
-the page you are looking at.
+Each tab has sub-pages of four Q-Link groups; the Q-Links always control the page you are looking at.
 
 | Tab | What is on it |
 |---|---|
-| **GLOBAL** | The four **Play knobs** and what each one controls, the bank and sound steppers with names, effect type and its three parameters, voice mode / assign / detune / de-pan, glide, volume, pan and chorus |
-| **SOUNDS** | A list of banks and a paged list of 28 sounds (sounds run down the columns); tap a sound to load it, **Prev / Next** change the page |
-| **OSC** | Oscillators 1 and 2 (octave, semitone, detune, bend, keytrack, FM, sync, link), the wave table, aliasing, time quantisation, clipping, accuracy |
-| **WAVE** | Wave 1 and Wave 2 (start wave, phase, envelope amount, velocity, keytrack, limit) and the mixer (oscillators, ring mod, noise, external input) |
-| **FILTER** | Filter 1 (13 types: 24 dB LP, 12 dB LP, 24 dB BP, 12 dB BP, 12 dB HP, sin(x)→LP, waveshaper, dual, FM filter, S&H, notches, band stop), Filter 2, filter envelope, amp envelope, amp velocity and keytrack |
-| **ENV** | Wave envelope times, levels and loops, and the free envelope |
+| **PLAY** | The sound display, the four Play knobs and what each controls, effect, voice mode, glide, volume, pan, chorus, **Random**, **Save** and **Delete** |
+| **SOUNDS** | Bank tiles (with a bank pager) and 28 sound tiles a page; **Random**, **Save**, **Delete** |
+| **OSC** | Oscillators 1 and 2, wave table, aliasing, time quantisation, clipping, accuracy |
+| **WAVE** | Wave 1 and Wave 2 and the mixer |
+| **FILTER** | Filter 1 (13 types), Filter 2, filter envelope, amp envelope |
+| **ENV** | Pictures of the wave envelope and the free envelope with their times, levels and loops |
 | **LFO ARP** | Two LFOs and the arpeggiator |
-| **MOD 1-8, MOD 9-16** | The modulation matrix: each slot has a source, a destination and an amount |
-| **MODIFIERS** | The four modifiers (maths and lag/filter/ramp/S&H functions on two sources) and the control delay |
+| **MOD 1-8, MOD 9-16** | The modulation matrix |
+| **MODIFIERS** | The four modifiers and the control delay |
 
-**Play knobs.** On the Microwave, every sound chooses four parameters to put under four knobs for performance. The four PARAMETER
-popups on the GLOBAL tab choose them, and the four knobs next to them turn whichever parameter you picked, over its whole range
-(also from the Q-Links of the GLOBAL page). Controls W–Z can be assigned too; they are live controller values for the matrix.
+**Sounds and favourites.** A bank has sounds 1-128, one per Q-Link step. **Sound** can be automated. **Random** picks a bank and a
+sound. **Save** opens a keyboard: name the sound you are playing (up to 16 characters) and it joins the MPC's **Preset** list, which
+holds 64 favourites. **Delete** removes the favourite picked in that list. Favourites are kept in `favourites.dat` in the plugin folder.
 
-**MIDI.** Notes, pitch bend, mod wheel, aftertouch, sustain, breath and foot follow the XT's own controller map; most sound
-parameters answer to their Microwave controller numbers. With the arpeggiator tempo set to extern it follows the MPC's tempo.
+**Play knobs.** Every sound chooses four parameters to put under four knobs, as on the instrument. The four parameter pop-ups choose
+them, and the knobs turn whichever parameter you picked. Controls W–Z can be assigned too; they feed the modulation matrix.
 
-**Saving.** The sound you are playing is stored with the MPC program and the project, so a project reloads as you left it. There is
-no separate "save preset" button in the plugin; MPC offers none for this kind of plugin.
+**MIDI.** Notes, pitch bend, mod wheel, aftertouch, sustain, breath and foot follow the XT's controller map; most sound parameters
+answer to their controller numbers. With the arpeggiator tempo set to extern it follows the MPC's tempo.
+
+**Saving.** The sound you are playing is stored with the project, so a project reloads as you left it.
 
 ## How it is built, and how close it is to the original
 
@@ -138,7 +130,7 @@ So it is faithful in structure and close in sound, not identical. The remaining 
 | Modulation | 16 matrix slots, 4 modifiers, 2 LFOs, 4 envelopes, control delay |
 | Effects | the XT's ten effect types plus chorus |
 | CPU on a Force | about 14-16 % (p99) with 8-16 voices held, about 25 % sweeping the Q-Links ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
-| Code | C, GPL-3.0-only, engine in `src/` |
+| Code | C engine, C++ front end, GPL-3.0-only, in `src/` |
 
 ## Performance
 
@@ -154,18 +146,13 @@ the benchmark script rates as a warning, not a problem. See [docs/PERFORMANCE.md
   differ from the original.
 - Free-running oscillator phase makes two oscillators at the same pitch add up differently from note to note, as on the original, but not
   the same way in every sound.
-- MPC OS 5 only on a Force so far, and VST2 only.
+- VST2 only.
 
 ## Troubleshooting
 
-- **The plugin doesn't appear after install:** restart MPC and check that `MPC.settings` lists the plugin; the installer's backup is
-  next to it. Run `install.sh` again.
+- **The plugin doesn't appear after install:** restart MPC and run the installer again.
 - **The waves sound plain / the factory banks are missing:** the ROM or `.syx` files are not in `ROMS`, or the ROM files are not the
   expected size (128 KB each, or 256 KB combined). Add a fresh instance of the plugin after copying them.
-- **Old projects lose the plugin after an upgrade between very different versions:** the parameter list grew during development; add the
-  plugin again on the track.
-- **An option list runs off the screen:** report which one; the popup lists open under the field, so controls near the bottom of a tab
-  open upward.
 
 ## Acknowledgements and legal
 
@@ -174,7 +161,7 @@ instrument's behaviour, and it reads the instrument's waves from your own ROM at
 of the original is included in this repository or its releases.** Waldorf and Microwave are trademarks of their owners. This project
 is independent and not affiliated with or endorsed by Waldorf.
 
-Built on the [mpc-vst-plugins](https://github.com/sd88me/mpc-vst-plugins) framework for native MPC OS plugins.
+Packaged with the [mpc-vst-plugins](https://github.com/sd88me/mpc-vst-plugins) tools for native MPC OS plugins.
 
 ## Other platforms
 
@@ -182,9 +169,9 @@ A Schwung (Ableton Move) version lives in its own repo, [sd88me/schwung-clementi
 
 ## Building from source
 
-See [docs/STATUS.md](docs/STATUS.md) (development notes and build commands), [docs/DESIGN.md](docs/DESIGN.md) and
-[docs/CALIBRATION.md](docs/CALIBRATION.md). You need a checkout of mpc-vst-plugins next to this repo, Docker with QEMU for the armhf build
-and Python 3.
+You need Python 3 with Pillow and a checkout of the MPC plugin builder (`MPC_SDK`, by default the copy vendored in
+`../mpc-vst-plugins`). `./build-sdk.sh test` runs the offline tests and builds both CPUs; `tools/package_catalog.sh` makes the release
+zips. [docs/PLAN-SDK.md](docs/PLAN-SDK.md), [docs/DESIGN.md](docs/DESIGN.md) and [docs/CALIBRATION.md](docs/CALIBRATION.md) have the rest.
 
 ## Licence
 
