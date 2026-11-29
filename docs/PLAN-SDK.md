@@ -42,3 +42,6 @@ Method: ~/mpc-vst-plugins-postlaunch/docs/SDK-PORTING.md. Examples: Welle, Acid,
   share the free height as equal gaps between rows and one knob size per page (a step bigger when every tall panel has room), the LFO frames run the full width
   (LFO 1 on LFO 2's seven columns), ARP RESET and the logo share the bottom row.
 - 2026-11-29: skin and beta checked on the Live III; the owner: "all looks good". Open: Force (arm32), a real 0.9.7 project, save and reload on a device, README/installer/release zips, an envelope/MSEG picture.
+- 2026-11-29: envelope pictures on the ENV tab (owner approved a mock-up). Sub-tab 1 wave envelope (graph, TIME/LEVEL columns, loops), sub-tab 2 free envelope,
+  sub-tab 3 the wave page with the Q-Links on trigger and loops. 320 hidden params appended (`wg_`, `wm_`, `fg_`, `fm_`, 80 columns each), computed in
+  `publishGraphs()`; 707 params in all. Offline test and host_sim 40/40 pass. Not yet seen on the device (redraw speed while turning is the thing to check).

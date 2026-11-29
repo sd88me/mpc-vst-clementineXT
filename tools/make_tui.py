@@ -804,6 +804,130 @@ def banks_tab(fn):
     return [p], art
 
 
+# ---- ENV: the envelope pictures over their knobs --------------------------------------------------------------------------
+def gconst(name):
+    return int(re.search(r"%s = (\d+)" % name, open(os.path.join(ROOT, "src", "params_gen.h")).read()).group(1))
+
+
+COL_W, COL_X, MARK_H = 15, 40, 34
+
+
+def column_strip(h, levels, zero):
+    """Frame 0 blank; frame k = the column at level k-1: filled from the zero line to the level, a dark line on top."""
+    im = Image.new("RGBA", (COL_W, h * (levels + 1)), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    yz = h - 3 - int(round(zero / 127.0 * (h - 6)))
+    for k in range(levels):
+        top = h * (k + 1)
+        y = h - 3 - int(round(k / (levels - 1) * (h - 6)))
+        d.rectangle((0, top + min(y, yz), COL_W - 1, top + max(y, yz)), fill=(84, 104, 24, 150))
+        d.rectangle((0, top + y - 2, COL_W - 1, top + y + 2), fill=XT_INK + (255,))
+    return im
+
+
+def mark_strip():
+    """0 blank, 1 held, 2..9 stage 1..8, 10 loop, 11..18 stage + loop, 19 held + loop."""
+    im = Image.new("RGBA", (COL_W, MARK_H * 20), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for f in range(20):
+        top = MARK_H * f
+        if f >= 10:
+            d.rectangle((0, top + 1, COL_W - 1, top + 7), fill=XT_INK + (255,))
+        n = f - 9 if f >= 11 else f
+        if f in (1, 19):
+            d.rectangle((3, top + 21, 11, top + 23), fill=XT_INK + (255,))
+        elif 2 <= n <= 9 and f != 19:
+            d.text((COL_W // 2, top + 22), str(n - 1), font=F(19, TIT_B), fill=XT_INK + (255,), anchor="mm")
+    return im
+
+
+def env_screen(d, kids, title, prefix, mprefix, h, levels, zero):
+    cols = gconst("kGraphCols")
+    y1 = 44 + h + MARK_H + 6
+    d.rounded_rectangle((12, 4, 1268, y1 + 8), 14, fill=BEZEL, outline=BEZEL_DK, width=3)
+    d.rounded_rectangle((18, 10, 1262, y1 + 2), 8, fill=(40, 44, 30))
+    display(d, 22, 14, 1258, y1 - 2)
+    d.text((COL_X, 30), title, font=F(19, TIT_B), fill=XT_INK, anchor="lm")
+    d.text((1240, 30), "- - -  KEY HELD              LOOP", font=F(15, TIT_B), fill=XT_INK, anchor="rm")
+    lw = int(F(15, TIT_B).getlength("LOOP"))
+    d.rectangle((1240 - lw - 34, 27, 1240 - lw - 8, 33), fill=XT_INK)
+    yz = 44 + h - 3 - int(round(zero / 127.0 * (h - 6)))
+    d.line((COL_X, yz, COL_X + cols * COL_W, yz), fill=(96, 112, 30), width=1)
+    strip = save(column_strip(h, levels, zero), "env_%s.png" % prefix)
+    marks = save(mark_strip(), "env_mark.png")
+    for i in range(cols):
+        x = COL_X + COL_W * i
+        for key, img, n, y, hh in (("%s_%02d" % (prefix, i), strip, levels + 1, 44, h), ("%s_%02d" % (mprefix, i), marks, 20, 44 + h, MARK_H)):
+            kids.append(entry(key, "Image", {"version": 2, "imageType": "FilmStrip", "colour": "0", "image": img, "numFrames": n,
+                                             "handleName": "Data"}, "%d %d %d %d" % (x, y, COL_W, hh), remap=P(key)))
+
+
+def env_knob(d, kids, boxes, key, cx, cy, cap, size=64):
+    caption(d, cx, cy - size // 2 - 11, cap)
+    kids.append(entry(key, "xknob%d" % size, {"version": 1, "handleName": "Data"},
+                      "%d %d %d %d" % (cx - size // 2, cy - size // 2, size, size), remap=P(key), focus="Yes"))
+    kids.append(label("%d %d 112 22" % (cx - 56, cy + size // 2), key, 20))
+    boxes[key] = (cx - 56, cy - size // 2 - 18, cx + 56, cy + size // 2 + 22)
+
+
+def env_popup(d, kids, panels, boxes, key, cx, cy, cap):
+    w, h = 134, 44
+    caption(d, cx, cy - 34, cap)
+    popup_box(d, cx, cy, w, h)
+    kids.append(label("%d %d %d %d" % (cx - w // 2 + 8, cy - h // 2, w - 36, h), key, 21, "ff161a08", "left verticallyCentred"))
+    kids.append(entry(key + " field", "Button", {"version": 2, "onImage": CLEAR, "offImage": CLEAR, "buttonId": POPUPS.index(key) + 1,
+                                                 "numButtonsInGroup": UI_STEPS, "handleName": "Data", "gestureBehaviour": GESTURE},
+                      "%d %d %d %d" % (cx - w // 2, cy - h // 2, w, h), remap=P("ui_open")))
+    panels.append(pick_panel(key, PARAMS[key]["options"]))
+    boxes[key] = (cx - w // 2, cy - 52, cx + w // 2, cy + h // 2)
+
+
+def env_tab(fn):
+    """Sub-tab 1: the wave envelope (Q-Links on times and levels). Sub-tab 2: the free envelope. Sub-tab 3: the wave page again with the
+    Q-Links on its trigger and loops."""
+    row_label = lambda d, x, y, t: d.text((x, y), t, font=F(21, HFONT), fill=BLUE, anchor="mm")
+    boxes = {}
+    # wave
+    wart = new_art(); d = ImageDraw.Draw(wart); wk, wp = [], []
+    env_screen(d, wk, "WAVE ENVELOPE", "wg", "wm", 160, gconst("kWaveLevels"), 0)
+    draw_frame(d, 10, 268, 1258, 226, "")
+    for key, cap, cy in (("wenv_t%d", "TIME", 322), ("wenv_l%d", "LEVEL", 434)):
+        row_label(d, 70, cy, cap)
+        for i in range(8):
+            env_knob(d, wk, boxes, key % (i + 1), 206 + 140 * i, cy, str(i + 1))
+    draw_frame(d, 10, 500, 1258, 122, "")
+    env_popup(d, wk, wp, boxes, "wenv_trig", 100, 570, "TRIGGER")
+    for key, cap, cx in (("wenv_on_loop", "ON LOOP", 270), ("wenv_off_loop", "OFF LOOP", 770)):
+        caption(d, cx, 536, cap)
+        button(wk, key, "%d %d 56 30" % (cx - 28, 555), save(toggle_image(True), "tg_on.png"), save(toggle_image(False), "tg_off.png"))
+        boxes[key] = (cx - 50, 526, cx + 50, 586)
+    for key, cap, cx in (("wenv_on_loop_start", "ON START", 420), ("wenv_on_loop_end", "ON END", 560),
+                         ("wenv_off_loop_start", "OFF START", 920), ("wenv_off_loop_end", "OFF END", 1060)):
+        env_knob(d, wk, boxes, key, cx, 564, cap)
+    # free
+    fart = new_art(); d = ImageDraw.Draw(fart); fk, fp = [], []
+    env_screen(d, fk, "FREE ENVELOPE", "fg", "fm", 240, gconst("kFreeLevels"), 64)
+    draw_frame(d, 10, 350, 1080, 272, ""); draw_frame(d, 1098, 350, 170, 272, "")
+    for keys, cap, cy in ((["fre_t1", "fre_t2", "fre_t3", "fre_rt"], "TIME", 420), (["fre_l1", "fre_l2", "fre_l3", "fre_rl"], "LEVEL", 548)):
+        row_label(d, 80, cy, cap)
+        for i, key in enumerate(keys):
+            env_knob(d, fk, boxes, key, 262 + 238 * i, cy, ["1", "2", "3", "RELEASE"][i], 76)
+    env_popup(d, fk, fp, boxes, "fre_trig", 1183, 490, "TRIGGER")
+    pages = []
+    for sub, (kids, panels, rows) in enumerate((
+            (wk, wp, [["wenv_t%d" % i for i in range(1, 5)], ["wenv_t%d" % i for i in range(5, 9)],
+                      ["wenv_l%d" % i for i in range(1, 5)], ["wenv_l%d" % i for i in range(5, 9)]]),
+            (fk, fp, [["fre_t1", "fre_t2", "fre_t3", "fre_rt"], ["fre_l1", "fre_l2", "fre_l3", "fre_rl"], ["fre_trig"]]),
+            (wk, wp, [["wenv_trig", "wenv_on_loop", "wenv_on_loop_start", "wenv_on_loop_end"],
+                      ["wenv_off_loop", "wenv_off_loop_start", "wenv_off_loop_end"]]))):
+        p = Page("ENV", fn, sub)
+        p.kids = list(kids) + list(panels)
+        for keys, rect in blocks_of(boxes, rows)[0]:
+            p.qgroup(rect, keys)
+        pages.append(p)
+    return pages, [wart, fart, wart]
+
+
 TAB_ORDER = ["PLAY", "SOUNDS", "OSC", "WAVE", "FILTER", "ENV", "LFO ARP", "MOD 1-8", "MOD 9-16", "MODIFIERS"]
 LAYOUT_TAB = {"PLAY": "GLOBAL"}
 
@@ -813,6 +937,13 @@ SAMPLE = {"bank_text": "1  XT Factory A", "patch_text": "12  Slow Air Pad", "pat
           "play1": "Cutoff 1", "play2": "Resonance 1", "play3": "Wave Start", "play4": "Pan",
           "bank_slot_1": "Clementine-XT", "bank_slot_2": "XT Factory A", "bank_slot_3": "XT Factory B", "bank_slot_4": "factory 1997 A",
           "bank_slot_5": "factory 1997 B", "bank_slot_6": "paul nagle A", "bank_slot_7": "paul nagle B"}
+
+
+SAMPLE_GRAPH = {}   # preview only: column values (filled from the plugin's own computation by the test, if present)
+try:
+    SAMPLE_GRAPH.update(json.load(open(os.path.join(ROOT, "build", "t", "graph_sample.json"))))
+except (OSError, ValueError):
+    pass
 
 
 def sample_text(key):
@@ -831,9 +962,9 @@ def sample_text(key):
 def preview(pages, arts, defs, open_list=None, suffix="", keyboard=False):
     os.makedirs(PREVIEW, exist_ok=True)
     for p in pages:
-        if p.sub:
+        if p.sub and not (p.name == "ENV" and p.sub == 1):
             continue
-        im = Image.open(os.path.join(OUT, arts[p.name])).convert("RGBA")
+        im = Image.open(os.path.join(OUT, arts[(p.name, p.sub)])).convert("RGBA")
         d = ImageDraw.Draw(im)
         for e in p.kids:
             cd = e["componentData"]
@@ -846,6 +977,12 @@ def preview(pages, arts, defs, open_list=None, suffix="", keyboard=False):
                 continue
             if keyboard and cd["type"] == "Image" and cd["name"] != "bg":
                 im.alpha_composite(Image.open(os.path.join(OUT, cd["data"]["image"])).convert("RGBA"), (x, y))
+                continue
+            if cd["type"] == "Image" and cd["data"].get("imageType") == "FilmStrip":
+                key = cd["name"]
+                st = Image.open(os.path.join(OUT, cd["data"]["image"])).convert("RGBA")
+                fr, fh = SAMPLE_GRAPH.get(key, 0), st.height // cd["data"]["numFrames"]
+                im.alpha_composite(st.crop((0, fh * fr, st.width, fh * (fr + 1))), (x, y))
                 continue
             if cd["type"].startswith("xknob"):
                 st = Image.open(os.path.join(OUT, "knob_%d.png" % w))
@@ -875,7 +1012,7 @@ def preview(pages, arts, defs, open_list=None, suffix="", keyboard=False):
         for g in p.groups:   # the Q-Link outlines, as the MPC draws them with the bounds overlay on
             gx, gy, gw, gh = [int(v) for v in g.split()]
             d.rectangle((gx, gy, gx + gw, gy + gh), outline=(255, 255, 255, 160), width=2)
-        name = p.name.replace(" ", "_").replace("&", "and").lower()
+        name = p.name.replace(" ", "_").replace("&", "and").lower() + ("_free" if p.name == "ENV" and p.sub == 1 else "")
         im.convert("RGB").save(os.path.join(PREVIEW, "%s%s%s.png" % (name, suffix, "_list%d" % open_list if open_list else "")))
 
 
@@ -892,11 +1029,16 @@ def main():
             ps, art = banks_tab(fn)
         elif name == "PLAY":
             ps, art = play_tab(fn, spec["GLOBAL"])
+        elif name == "ENV":
+            ps, art = env_tab(fn)
         else:
             ps, art = generic_tab(name, fn, spec[name])
-        arts[name] = save(art, "bg_%s.png" % re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_"))
+        slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+        for i, p in enumerate(ps):   # most tabs share one background among their sub-tabs; ENV's differ
+            a = art[i] if isinstance(art, list) else art
+            arts[(name, p.sub)] = save(a, "bg_%s%s.png" % (slug, "_free" if isinstance(art, list) and p.sub == 1 else ""))
         pages += ps
-    tabs = [p.tab(arts[p.name]) for p in pages]
+    tabs = [p.tab(arts[(p.name, p.sub)]) for p in pages]
     repl = [{"key": P(k), "value": PARAMS[k]["options"]} for k in POPUPS]
     defs = definitions() + [{"key": k, "value": v[2]} for k, v in PICK_DEFS.items()]
     tui = {"pageData": {"version": 1, "componentDefinitions": {"version": 2, "importFiles": [], "localComponentDefinitions": defs},

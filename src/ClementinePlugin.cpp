@@ -80,7 +80,8 @@ enum Role
     RReserved,     // a 1.x popup flag: inert
     RUiOpen, RSoundQ,
     RFavSave, RFavDelete, RFavText, RFavName,
-    RKbOpen, RKbKey, RRand
+    RKbOpen, RKbKey, RRand,
+    RGraph         // a column of an envelope picture: computed here, a host write is overwritten at the next block
 };
 
 constexpr int kFavSlots = 64;
@@ -122,6 +123,9 @@ public:
             drop_[i].store(false);
         }
         classify();
+        findGraphParams();
+        graphNote_ = new std::atomic<bool>[4 * kGraphCols];
+        for (int i = 0; i < 4 * kGraphCols; ++i) graphNote_[i].store(false);
 
         // Programs = the MPC's PRESET menu: 0 is "the current sound" (picking it does nothing), 1..64 are favourite slots.
         addProgram("Current sound", {});
@@ -148,6 +152,7 @@ public:
         delete[] dirty_;
         delete[] req_;
         delete[] drop_;
+        delete[] graphNote_;
     }
 
     void prepare(double, int) override {}
@@ -178,6 +183,7 @@ public:
                 }
                 syncFromEngineLocked(false);   // the stored values follow the engine in this block, not a worker pass later
                 lock_.unlock();
+                publishGraphs();
                 for (int i = 0; i < numParams(); ++i) dirty_[i].store(false);   // the loaded values are the sound: nothing to write
                 soundReq_.store(-1);   // and a sound asked for just before the load must not replace it
                 { std::lock_guard<std::mutex> g(jobMx_); jobs_.clear(); }   // nor a bank change
@@ -193,7 +199,7 @@ public:
         const int v = (int)std::lround(plain);
         switch (r)
         {
-            case RReserved: case RUiOpen: case RText: case RFavText: case RFavName: case RKbOpen: return;
+            case RGraph: case RReserved: case RUiOpen: case RText: case RFavText: case RFavName: case RKbOpen: return;
             case RValue:
                 if (v == cur_[index].load()) return;   // the host echoing a value the engine already has
                 req_[index].store(v);
@@ -219,6 +225,7 @@ public:
             default:   // momentary verbs: act on the rising edge, once per tap (a tap on a lit toggle arrives twice, ~130 ms apart)
             {
                 if (plain < 0.5f) return;
+                hostAt_[index].store(nowMs());   // (syncTiles leaves a tile the host just touched alone)
                 if (!tile_[(size_t)index]) drop_[index].store(true);   // the button falls back to 0 at the audio thread's next block
                 const long long now = nowMs();
                 if (now - lastFire_[(size_t)index] < 250) return;   // the second report of one tap
@@ -295,6 +302,7 @@ public:
         }
         audioHousekeeping();
         applyDirty();
+        publishGraphs();
         if (ctx.transport.valid && ctx.transport.tempoValid && std::fabs(ctx.transport.bpm - lastBpm_) > 0.01)
         {
             lastBpm_ = ctx.transport.bpm;
@@ -342,6 +350,7 @@ public:
     void dbgSettle()   // one synchronous worker pass (the test has no real time)
     {
         audioHousekeeping();
+        publishGraphs();
         runJobs(false);
         syncPass();
     }
@@ -390,6 +399,7 @@ private:
             const char* k = s.key;
             Role r = RValue;
             if (s.flags & kReserved) r = RReserved;
+            else if (s.flags & kGraph) r = RGraph;
             else if (!std::strcmp(k, "ui_open")) r = RUiOpen;
             else if (!std::strcmp(k, "sound_q")) { r = RSoundQ; iSoundQ_ = i; }
             else if (!std::strcmp(k, "fav_save")) r = RFavSave;
@@ -529,15 +539,90 @@ private:
         return !std::strcmp(key, "wavetable") || !std::strcmp(key, "arp_on") || !std::strncmp(key, "play", 4);
     }
 
+    // ---- the envelope pictures (ENV tab) --------------------------------------------------------------------------------------
+    // kGraphCols columns show the envelope's shape from its stage times and levels: the key-down stages 0..sus, a flat "held" part (the sound
+    // rests there while the key is down, unless it loops), then the release stages up to the end stage, as the engine runs them (engine.c
+    // xenv_step). A segment's width grows with its time (compressed, so short ones stay visible); unused stages are not drawn.
+    // Marker cells: 0 blank, 1 held, 2..9 stage number 1..8, 10 loop, 11..18 number + loop, 19 held + loop.
+    struct Env { int n; int t[8], l[8]; int sus, relEnd; bool onLoop, offLoop; int onStart, offStart; };
+    static void drawEnv(const Env& e, int zeroLevel, int levels, uint8_t* col, uint8_t* mark)
+    {
+        struct Seg { int stage; int to; float w; bool hold; };
+        Seg seg[12]; int ns = 0;
+        const int sus = std::min(e.sus, e.n - 1);
+        for (int i = 0; i <= sus; ++i) seg[ns++] = {i, e.l[i], 24.0f + e.t[i], false};
+        seg[ns++] = {-1, e.l[sus], 90.0f, true};
+        const int first = std::min(sus + 1, e.n - 1), last = std::max(first, std::min(e.relEnd, e.n - 1));
+        const int relFrom = ns;
+        for (int i = first; i <= last; ++i) seg[ns++] = {i, e.l[i], 24.0f + e.t[i], false};
+        float total = 0; for (int k = 0; k < ns; ++k) total += seg[k].w;
+        const int spare = kGraphCols - 2 * ns;   // two columns each, the rest shared by width
+        float acc = 0; int done = 0, x = 0, from = zeroLevel;
+        for (int k = 0; k < ns; ++k)
+        {
+            acc += seg[k].w;
+            const int upto = (int)std::lround(spare * acc / total);
+            const int n = 2 + upto - done; done = upto;
+            const bool rel = k >= relFrom;
+            const bool loop = seg[k].stage >= 0 && (!rel ? e.onLoop && seg[k].stage >= e.onStart : e.offLoop && seg[k].stage >= e.offStart);
+            for (int c = 0; c < n && x < kGraphCols; ++c, ++x)
+            {
+                const float v = from + (seg[k].to - from) * (float)(c + 1) / n;
+                col[x] = (uint8_t)(1 + (int)std::lround(v / 127.0f * (levels - 1)));
+                int m = seg[k].hold ? 1 : (c == n / 2 ? 2 + seg[k].stage : 0);
+                if (loop) m = m == 0 ? 10 : m == 1 ? 19 : m + 9;
+                mark[x] = (uint8_t)m;
+            }
+            from = seg[k].to;
+        }
+        for (; x < kGraphCols; ++x) { col[x] = 0; mark[x] = 0; }
+    }
+    int val(int i) const { return i >= 0 ? getInt(i) : 0; }
+    void publishGraphs()   // audio thread (and the state load in reset): cheap, only changed columns are stored
+    {
+        uint8_t g[4][kGraphCols];
+        Env w{}; w.n = 8;
+        for (int i = 0; i < 8; ++i) { w.t[i] = val(iWt_[i]); w.l[i] = val(iWl_[i]); }
+        w.onLoop = val(iW_[0]) != 0; w.onStart = val(iW_[1]); w.sus = val(iW_[2]);
+        w.offLoop = val(iW_[3]) != 0; w.offStart = val(iW_[4]); w.relEnd = val(iW_[5]);
+        drawEnv(w, 0, kWaveLevels, g[0], g[1]);
+        Env f{}; f.n = 4; f.sus = 2; f.relEnd = 3;
+        for (int i = 0; i < 4; ++i) { f.t[i] = val(iFt_[i]); f.l[i] = val(iFl_[i]); }
+        drawEnv(f, 64, kFreeLevels, g[2], g[3]);
+        for (int i = 0; i < 4 * kGraphCols; ++i)
+        {
+            const int v = g[i / kGraphCols][i % kGraphCols];
+            if (getInt(iGraph_ + i) == v) continue;
+            store(iGraph_ + i, (float)v);
+            graphNote_[i].store(true);
+        }
+    }
+    void findGraphParams()
+    {
+        char k[24];
+        for (int i = 0; i < 8; ++i) { std::snprintf(k, sizeof k, "wenv_t%d", i + 1); iWt_[i] = find(k); std::snprintf(k, sizeof k, "wenv_l%d", i + 1); iWl_[i] = find(k); }
+        const char* wk[6] = {"wenv_on_loop", "wenv_on_loop_start", "wenv_on_loop_end", "wenv_off_loop", "wenv_off_loop_start", "wenv_off_loop_end"};
+        for (int i = 0; i < 6; ++i) iW_[i] = find(wk[i]);
+        const char* ft[4] = {"fre_t1", "fre_t2", "fre_t3", "fre_rt"};
+        const char* fl[4] = {"fre_l1", "fre_l2", "fre_l3", "fre_rl"};
+        for (int i = 0; i < 4; ++i) { iFt_[i] = find(ft[i]); iFl_[i] = find(fl[i]); }
+        iGraph_ = find("wg_00");
+    }
+    int iGraph_ = -1, iWt_[8] = {}, iWl_[8] = {}, iW_[6] = {}, iFt_[4] = {}, iFl_[4] = {};
+    std::atomic<bool>* graphNote_ = nullptr;
+
     // ---- jobs for the worker -------------------------------------------------------------------------------------------------
     enum JobKind { JBank, JBankSlot, JFavSave, JFavDelete, JRand, JKey };
-    struct Job { JobKind kind; int a; int param; };
+    struct Job { JobKind kind; int a; int param; unsigned gen = 0; };   // gen: the project load it was asked for after
+    std::atomic<unsigned> loadGen_{0};
+    bool stale(unsigned gen) const { return stateReady_.load() || gen != loadGen_.load(); }   // a project loaded since: do not touch its sound (engine lock held)
     static bool cheapJob(JobKind k) { return k == JFavSave || k == JFavDelete || k == JKey; }   // run by the audio thread; the rest read files: the worker
     std::mutex jobMx_;
     std::vector<Job> jobs_;
     void pushJob(Job j)
     {
         std::lock_guard<std::mutex> g(jobMx_);
+        j.gen = loadGen_.load();
         if (jobs_.size() < 256) jobs_.push_back(j);
     }
     std::atomic<int> soundReq_{-1};   // the sound number the host asked for, until the audio thread has applied it
@@ -564,18 +649,18 @@ private:
                     bool later = false;
                     for (const Job& k : todo) if (&k > &j && k.kind == JBank) later = true;
                     if (later) break;
-                    lock_.lock(); engSet("bank", std::max(0, std::min(nbanks_ - 1, j.a))); lock_.unlock();
+                    lock_.lock(); if (!stale(j.gen)) engSet("bank", std::max(0, std::min(nbanks_ - 1, j.a))); lock_.unlock();
                     requestResync();
                     break;
                 }
                 case JBankSlot:
                 {
                     char k[24]; std::snprintf(k, sizeof k, "bank_slot_%d", j.a);
-                    lock_.lock(); E_->set_param(inst_, k, "1"); lock_.unlock();
+                    lock_.lock(); if (!stale(j.gen)) E_->set_param(inst_, k, "1"); lock_.unlock();
                     requestResync();
                     break;
                 }
-                case JRand: randomSound(); break;
+                case JRand: randomSound(j.gen); break;
                 case JFavSave: openKeyboard(); break;
                 case JFavDelete: deleteFavourite(); break;
                 case JKey: keyboardKey(j.a); break;
@@ -602,9 +687,10 @@ private:
 
     // ---- RANDOM: a random bank and a random sound in it -----------------------------------------------------------------------
     std::mt19937 rng_{(unsigned)std::chrono::steady_clock::now().time_since_epoch().count()};
-    void randomSound()
+    void randomSound(unsigned gen)
     {
         lock_.lock();
+        if (stale(gen)) { lock_.unlock(); return; }
         const int n = std::max(1, engInt("nbanks", 1));
         nbanks_ = n;
         int b = (int)(rng_() % (unsigned)n);
@@ -806,6 +892,7 @@ private:
     void setPendingState(const std::string& s)
     {
         { std::lock_guard<std::mutex> g(stateMx_); pendingState_ = s; }
+        loadGen_.fetch_add(1);
         ignoreProgUntil_.store(nowMs() + 2000);   // the host re-picks the saved program after a project load: the project's sound wins
         kbOpen_.store(false);   // (no keyboard is open after a load; a restored kb_open = 1 is closed by the first key tap, see keyboardKey)
         stateReady_.store(true);
@@ -825,6 +912,7 @@ private:
     {
         if (!inst_) return;
         if (favDirty_.exchange(false)) writeFavourites();
+        for (int i = 0; i < 4 * kGraphCols; ++i) if (graphNote_[i].exchange(false)) notifyHostParameterChanged(iGraph_ + i);
         if (kbNotify_.exchange(false))   // the keyboard opened or closed, or the typed name changed (the values were stored by the audio thread)
         {
             notifyHostParameterChanged(iKbOpen_);

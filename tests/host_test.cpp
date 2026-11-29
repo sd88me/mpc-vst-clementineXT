@@ -338,6 +338,40 @@ int main(int argc, char** argv)
     }
     std::remove((scratch + "/favourites.dat").c_str());
 
+    std::printf("envelope pictures\n");
+    {
+        Fake f;
+        auto col = [&](const char* pre, int i) { char k[16]; std::snprintf(k, sizeof k, "%s_%02d", pre, i); return f.getPlain(idx(k)); };
+        const int t[8] = {8, 30, 42, 24, 36, 50, 32, 32}, l[8] = {127, 60, 96, 48, 70, 0, 64, 0};
+        for (int i = 0; i < 8; ++i) { char k[16]; std::snprintf(k, sizeof k, "wenv_t%d", i + 1); f.setPlain(idx(k), t[i]); std::snprintf(k, sizeof k, "wenv_l%d", i + 1); f.setPlain(idx(k), l[i]); }
+        f.setPlain(idx("wenv_on_loop_end"), 3); f.setPlain(idx("wenv_off_loop_end"), 5); f.setPlain(idx("wenv_on_loop"), 1); f.setPlain(idx("wenv_on_loop_start"), 1);
+        f.settle();
+        auto summary = [&](std::string& stages, int& held, int& loops, int& used, int& peak) {
+            stages.clear(); held = loops = used = peak = 0;
+            for (int i = 0; i < kGraphCols; ++i) { int m = col("wm", i), c = col("wg", i); if (c) used++; peak = std::max(peak, c);
+                if (m == 1 || m == 19) held++; if (m >= 10) loops++; if ((m >= 2 && m <= 9) || (m >= 11 && m <= 18)) stages += (char)('0' + (m >= 11 ? m - 10 : m - 1)); }
+        };
+        std::string st; int held, loops, used, peak; summary(st, held, loops, used, peak);
+        CHECK(st == "123456", "stages 1-4 (held after 4), release 5-6; 7 and 8 are not drawn ('%s')", st.c_str());
+        CHECK(held > 3 && loops > 5 && used == kGraphCols && peak == kWaveLevels, "held %d, loop %d, columns %d, peak %d", held, loops, used, peak);
+        const int before = col("wg", 1);
+        f.setPlain(idx("wenv_l1"), 20); f.settle();
+        CHECK(col("wg", 1) < before, "a lower Level 1 lowers its column (%d -> %d)", before, col("wg", 1));
+        f.setPlain(idx("wenv_on_loop"), 0); f.settle(); summary(st, held, loops, used, peak);
+        CHECK(loops == 0, "no loop bar with the loop off (%d)", loops);
+        bool freeOk = true; for (int i = 0; i < kGraphCols; ++i) if (col("fg", i) < 1) freeOk = false;
+        CHECK(freeOk, "the free envelope fills its picture");
+        f.e->setParameter(f.e, idx("wg_00"), 1.0f); f.settle();
+        CHECK(col("wg", 0) < kWaveLevels, "a host write to a column is overwritten");
+        std::vector<uint8_t> c = f.chunk(); Fake g; g.load(c.data(), c.size()); g.settle();
+        bool same = true; for (int i = 0; i < kGraphCols; ++i) { char k[16]; std::snprintf(k, sizeof k, "wg_%02d", i); if (g.getPlain(idx(k)) != col("wg", i)) same = false; }
+        CHECK(same, "a reloaded project shows the same picture");
+        // sample values for the skin preview
+        f.setPlain(idx("wenv_on_loop"), 1); f.setPlain(idx("wenv_l1"), 127); f.settle();
+        FILE* js = std::fopen("build/t/graph_sample.json", "w");
+        if (js) { std::fprintf(js, "{"); bool first = true; for (const char* pre : {"wg", "wm", "fg", "fm"}) for (int i = 0; i < kGraphCols; ++i) { std::fprintf(js, "%s\"%s_%02d\": %d", first ? "" : ",", pre, i, col(pre, i)); first = false; } std::fprintf(js, "}"); std::fclose(js); }
+    }
+
     std::printf("RANDOM\n");
     {
         Fake f;
