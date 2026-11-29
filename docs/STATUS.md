@@ -1,6 +1,7 @@
 # Development status
 
-(Moved here from the README; the README is now the user-facing page.)
+(Moved here from the README; the README is now the user-facing page. These notes describe the 0.9 line; for 2.0's front end, skin
+and build see [PLAN-SDK.md](PLAN-SDK.md).)
 
 **Status: development build, plays on a Force.** It has run on an Akai Force (CPU bench WARN: 14.5 % p99 at 16 voices, 22 % in the
 Q-Link sweep, docs/PERFORMANCE.md) and most of the sound engine is calibrated against the original firmware. See

@@ -13,13 +13,22 @@ chain of effects, in ten voices at the original's 40 kHz internal rate. It loads
 *Clementine-XT is an independent project. The XT in the name is a nod to the Microwave XT (and, like Surge XT, reads as "extended").
 It is not affiliated with or endorsed by Waldorf. See [Acknowledgements](#acknowledgements-and-legal).*
 
-<img width="640" alt="Clementine-XT, the ENV page" src="docs/img/clementine-xt.png" />
+<img width="820" alt="Clementine-XT, the PLAY page" src="docs/img/clementine-xt.png" />
+
+| | |
+|---|---|
+| <img width="400" alt="SOUNDS page: bank and sound tiles" src="docs/img/sounds.png" /> | <img width="400" alt="ENV page: the wave envelope picture" src="docs/img/envelope.png" /> |
+| <img width="400" alt="WAVE page" src="docs/img/wave.png" /> | <img width="400" alt="FILTER page" src="docs/img/filter.png" /> |
+| <img width="400" alt="Modulation matrix, slots 1-8" src="docs/img/mod.png" /> | <img width="400" alt="Naming a favourite on the on-screen keyboard" src="docs/img/save-keyboard.png" /> |
+
+*Screenshots from an MPC Live III, with the owner's own ROM loaded.*
 
 ## What you need
 
 - An MPC OS standalone device: Force, MPC Live / Live II / Live III, One, X or Key.
 - The OpenMPC Plugin Manager, root (SSH) access, or an MPC OS that loads plugin folders from `VST2 Plugins`. Installing plugins this
-  way is unofficial, so back up first and use it at your own risk.
+  way is unofficial, so back up first and use it at your own risk. 2.0 has been tested on a Force and an MPC Live III; the other
+  models are untested.
 - **Optional but recommended: your own copy of the Microwave II ROM.** The plugin does not include one (see below). Without it you get
   12 built-in sounds on an original set of wave tables; with it you get the real waves and can load the instrument's factory banks.
 
@@ -129,13 +138,13 @@ So it is faithful in structure and close in sound, not identical. The remaining 
 | Filters | Filter 1: 13 types; Filter 2: 6 dB low or high pass |
 | Modulation | 16 matrix slots, 4 modifiers, 2 LFOs, 4 envelopes, control delay |
 | Effects | the XT's ten effect types plus chorus |
-| CPU on a Force | about 14-16 % (p99) with 8-16 voices held, about 25 % sweeping the Q-Links ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) |
+| CPU on a Force | about 14-16 % (p99) with 8-16 voices held, about 25 % sweeping the Q-Links ([docs/PERFORMANCE.md](docs/PERFORMANCE.md), measured with 0.9.7; the engine is unchanged) |
 | Code | C engine, C++ front end, GPL-3.0-only, in `src/` |
 
 ## Performance
 
 On a Force, a dense-chord benchmark used about 15 % of the CPU at its busiest moments (about 22 % while sweeping the Q-Links), which
-the benchmark script rates as a warning, not a problem. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+the benchmark script rates as a warning, not a problem (measured with 0.9.7; the engine is unchanged). See [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Known limitations
 
