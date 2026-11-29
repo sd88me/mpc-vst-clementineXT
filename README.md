@@ -13,7 +13,7 @@ chain of effects, in ten voices at the original's 40 kHz internal rate. It loads
 *Clementine-XT is an independent project. The XT in the name is a nod to the Microwave XT (and, like Surge XT, reads as "extended").
 It is not affiliated with or endorsed by Waldorf. See [Acknowledgements](#acknowledgements-and-legal).*
 
-<img width="640" alt="Clementine-XT, the PLAY page" src="docs/img/clementine-xt.png" />
+<img width="640" alt="Clementine-XT, the ENV page" src="docs/img/clementine-xt.png" />
 
 ## What you need
 
