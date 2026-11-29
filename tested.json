@@ -17,5 +17,19 @@
   "firmware": "MPC OS 3.9.1",
   "date": "2026-11-01",
   "note": "Upgrade kept ROMS; plays with the Microwave II chips."
+ },
+ {
+  "version": "2.0.0",
+  "device": "Akai Force",
+  "firmware": "MPC OS 3.10.1",
+  "date": "2026-11-29",
+  "note": "Upgrade from 0.9.7 with install.sh kept ROMS."
+ },
+ {
+  "version": "2.0.0",
+  "device": "Akai MPC Live III",
+  "firmware": "MPC OS 3.10.1",
+  "date": "2026-11-29",
+  "note": "Upgrade from 0.9.7 with install.sh kept ROMS."
  }
 ]

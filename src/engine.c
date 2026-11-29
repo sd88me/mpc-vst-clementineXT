@@ -51,6 +51,7 @@ typedef struct {
     char dir[PATHLEN];           /* the plugin folder, to find the ROM again when a bank is loaded */
     struct { char name[24]; char path[PATHLEN]; } banks[MAX_BANKS];   /* bank 0 is the built-in sounds, the rest are .syx files found in the plugin folder and ROMS */
     int nbanks, cur_bank, browse_bank, browse_page;
+    int browse_half, bank_page;  /* the Banks page shows one 128-sound half (A or B, as on the XT) of a bank file; bank tiles page through the A/B banks */
     patch_t browse[256];                                          /* the sounds of the bank the Banks page is browsing */
     wavedata_t *wd;
     const table_t *tab;
@@ -78,7 +79,21 @@ enum { P_OSC1_OCT = 1, P_OSC1_SEMI = 2, P_OSC1_DET = 3, P_OSC1_KT = 6, P_OSC2_OC
        P_F2_CUTOFF = 73, P_F2_TYPE = 74, P_F2_KT = 75, P_FENV_A = 113, P_FENV_D = 114, P_FENV_S = 115, P_FENV_R = 116 };
 
 /* The sound list is 2 columns of 14 tiles that the host numbers across the rows; the sounds run down the left column, then the right one. */
-static int patch_slot_index(const inst_t *s, int n) { int p = n - 1; return s->browse_page * PAGE_SLOTS + (p % 2) * (PAGE_SLOTS / 2) + p / 2; }
+/* Banks the way the XT has them: every .syx file is two banks of 128, A (sounds 0-127) and B (128-255). A "virtual bank" counts the built-in
+ * sounds as 0, then A and B of each file. The program number (0-255) keeps its half: program >> 7 is the XT's bank A or B. */
+#define BANK_TILES 12
+static int nvb(const inst_t *s) { return s->nbanks <= 1 ? 1 : 1 + 2 * (s->nbanks - 1); }
+static int vb_file(int vb) { return vb <= 0 ? 0 : 1 + (vb - 1) / 2; }
+static int vb_half(int vb) { return vb <= 0 ? 0 : (vb - 1) % 2; }
+static int vb_of(int file, int half) { return file <= 0 ? 0 : 1 + 2 * (file - 1) + half; }
+static int cur_vb(const inst_t *s) { return vb_of(s->cur_bank, s->program >> 7); }
+static int browse_vb(const inst_t *s) { return vb_of(s->browse_bank, s->browse_half); }
+static const char *vb_suffix(int vb) { return vb <= 0 ? "" : vb_half(vb) ? " B" : " A"; }
+/* The sound a tile of the Banks page stands for: 28 tiles a page over the 128 sounds of the browsed half, or -1 past the end of the half. */
+static int patch_slot_index(const inst_t *s, int n) {
+    int p = n - 1, l = s->browse_page * PAGE_SLOTS + (p % 2) * (PAGE_SLOTS / 2) + p / 2;
+    return l < 128 ? s->browse_half * 128 + l : -1;
+}
 
 static void refresh(inst_t *s) {
     if (s->wd) s->tab = wavedata_table(s->wd, s->cur.d[P_TABLE]);
@@ -111,7 +126,7 @@ static int play_get(const inst_t *s, int knob) {
 
 typedef struct { patch_t *out; } bankctx_t;
 static void bank_cb(const patch_t *p, int bank, int num, void *ctx) {
-    bankctx_t *c = ctx;
+    bankctx_t *c = (bankctx_t *)ctx;
     c->out[(bank & 1) << 7 | (num & 127)] = *p;   /* sounds land at their own location (single dumps at 0/1 bank + number) */
 }
 
@@ -155,7 +170,7 @@ static void scan_banks(inst_t *s, const char *dir) {
     }
     {   /* the factory sounds, when the ROM in ROMS holds them: first after the built-in sounds */
         uint8_t *img = wavedata_rom_image(dir);
-        patch_t *t = img ? malloc(256 * sizeof *t) : NULL;
+        patch_t *t = img ? (patch_t *)malloc(256 * sizeof *t) : NULL;
         if (t && factory_decode(img, t)) { snprintf(s->banks[s->nbanks].name, sizeof s->banks[0].name, "XT Factory"); strcpy(s->banks[s->nbanks].path, FACTORY_BANK_PATH); s->nbanks++; }
         free(t); free(img);
     }
@@ -176,7 +191,7 @@ static void select_bank(inst_t *s, int b) {
 }
 static void browse_to(inst_t *s, int b) {
     if (b < 0 || b >= s->nbanks) return;
-    s->browse_bank = b; s->browse_page = 0;
+    s->browse_bank = b; s->browse_page = 0; s->browse_half = 0;
     if (b == s->cur_bank) memcpy(s->browse, s->bank, sizeof s->browse); else bank_fill(s, b, s->browse);
 }
 
@@ -199,7 +214,7 @@ static void *create(const char *dir) {
     refresh(s);
     return s;
 }
-static void destroy(void *p) { inst_t *s = p; wavedata_free(s->wd); free(s); }
+static void destroy(void *p) { inst_t *s = (inst_t *)p; wavedata_free(s->wd); free(s); }
 
 /* Phase parameter: 0 = free (random), 1..127 = 3..357 degrees. */
 static float start_phase(int v) {
@@ -378,7 +393,7 @@ static void arp_key(inst_t *s, int note, int vel, int down) {
 }
 
 static void midi(void *p, const uint8_t *m, int len) {
-    inst_t *s = p;
+    inst_t *s = (inst_t *)p;
     if (len < 2) return;
     int st = m[0] & 0xF0, n = m[1];
     if (len < 3 && st != 0xD0) return;
@@ -403,7 +418,7 @@ static void midi(void *p, const uint8_t *m, int len) {
 }
 
 static void set_param(void *p, const char *k, const char *val) {
-    inst_t *s = p; int x = atoi(val);
+    inst_t *s = (inst_t *)p; int x = atoi(val);
     if (!strcmp(k, "state")) {   /* "P<program> <512 hex digits of SDATA>": the whole sound, so a project reloads it as saved */
         if (val[0] != 'P') return;
         s->program = atoi(val + 1);
@@ -417,22 +432,32 @@ static void set_param(void *p, const char *k, const char *val) {
     if (!strcmp(k, "lfo_bpm")) { s->host_bpm = (float)atof(val); return; }
     {   /* the Banks page: tiles bound to bank_slot_N / patch_slot_N, page buttons; a tap arrives as a nonzero value */
         int n = 0;
-        if (!strncmp(k, "bank_slot_", 10)) { n = atoi(k + 10); if (n >= 1 && n <= MAX_BANKS && x > 0) browse_to(s, n - 1); return; }
+        if (!strncmp(k, "bank_slot_", 10)) {
+            n = atoi(k + 10); int vb = s->bank_page * BANK_TILES + n - 1;
+            if (n >= 1 && n <= BANK_TILES && vb < nvb(s) && x > 0) { browse_to(s, vb_file(vb)); s->browse_half = vb_half(vb); }
+            return;
+        }
         if (!strncmp(k, "patch_slot_", 11)) {
             n = atoi(k + 11); int idx = patch_slot_index(s, n);
-            if (n >= 1 && n <= PAGE_SLOTS && idx < 256 && x > 0) {
+            if (n >= 1 && n <= PAGE_SLOTS && idx >= 0 && x > 0) {
                 if (s->browse_bank != s->cur_bank) { s->cur_bank = s->browse_bank; memcpy(s->bank, s->browse, sizeof s->bank); s->have_bank = 1; }
                 s->program = idx; s->cur = s->bank[idx]; refresh(s);
             }
             return;
         }
-        if (!strcmp(k, "patch_page_next")) { if (x > 0 && (s->browse_page + 1) * PAGE_SLOTS < 256) s->browse_page++; return; }
+        if (!strcmp(k, "patch_page_next")) { if (x > 0 && (s->browse_page + 1) * PAGE_SLOTS < 128) s->browse_page++; return; }
+        if (!strcmp(k, "bank_page_next")) { if (x > 0 && (s->bank_page + 1) * BANK_TILES < nvb(s)) s->bank_page++; return; }
+        if (!strcmp(k, "bank_page_prev")) { if (x > 0 && s->bank_page > 0) s->bank_page--; return; }
         if (!strcmp(k, "patch_page_prev")) { if (x > 0 && s->browse_page > 0) s->browse_page--; return; }
     }
     if (!strncmp(k, "play_v", 6) && k[6] >= '1' && k[6] <= '4' && !k[7]) { play_set(s, k[6] - '0', x); return; }
-    if (!strcmp(k, "bank")) {   /* the bank stepper: load that bank and keep the current program number */
-        if (x >= 0 && x < s->nbanks && x != s->cur_bank) {
-            select_bank(s, x); browse_to(s, x);
+    if (!strcmp(k, "bank")) {   /* the bank stepper: a virtual bank (file + half); the number within the half is kept */
+        int vb = x < 0 ? 0 : x >= nvb(s) ? nvb(s) - 1 : x;
+        if (vb != cur_vb(s)) {
+            int f = vb_file(vb);
+            if (f != s->cur_bank) select_bank(s, f);
+            s->program = vb_half(vb) * 128 + (s->program & 127);
+            browse_to(s, f); s->browse_half = vb_half(vb);
             if (s->have_bank) { s->cur = s->bank[s->program]; refresh(s); }
         }
         return;
@@ -450,7 +475,7 @@ static void set_param(void *p, const char *k, const char *val) {
     refresh(s);   /* table choice and the matrix amounts (the gains are cached) */
 }
 static int get_param(void *p, const char *k, char *buf, int n) {
-    inst_t *s = p;
+    inst_t *s = (inst_t *)p;
     if (!strcmp(k, "state")) {
         if (n < 2 * PATCH_SIZE + 16) return 0;
         int o = snprintf(buf, n, "P%d ", s->program);
@@ -458,33 +483,35 @@ static int get_param(void *p, const char *k, char *buf, int n) {
         return o;
     }
     if (!strcmp(k, "program")) return snprintf(buf, n, "%d", s->program);
+    if (!strcmp(k, "nbanks")) return snprintf(buf, n, "%d", nvb(s));   /* how many banks the Bank stepper can reach (the SDK front end picks a random one) */
     if (!strncmp(k, "play_v", 6) && k[6] >= '1' && k[6] <= '4' && !k[7]) return snprintf(buf, n, "%d", play_get(s, k[6] - '0'));
-    if (!strcmp(k, "bank")) return snprintf(buf, n, "%d", s->cur_bank);
+    if (!strcmp(k, "bank")) return snprintf(buf, n, "%d", cur_vb(s));
     {   /* "<key>_on": the selection state of a list tile (the wrapper uses it as the tile's value; the tile's text is not a value) */
         size_t kl = strlen(k);
         if (kl > 3 && !strcmp(k + kl - 3, "_on")) {
-            if (!strncmp(k, "bank_slot_", 10)) return snprintf(buf, n, "%d", atoi(k + 10) - 1 == s->browse_bank ? 1 : 0);
+            if (!strncmp(k, "bank_slot_", 10)) return snprintf(buf, n, "%d", s->bank_page * BANK_TILES + atoi(k + 10) - 1 == browse_vb(s) ? 1 : 0);
             if (!strncmp(k, "patch_slot_", 11)) {
                 int idx = patch_slot_index(s, atoi(k + 11));
                 return snprintf(buf, n, "%d", (s->browse_bank == s->cur_bank && idx == s->program) ? 1 : 0);
             }
         }
     }
-    if (!strcmp(k, "bank_text")) return snprintf(buf, n, "%d  %s", s->cur_bank, s->banks[s->cur_bank].name);
-    if (!strcmp(k, "patch_text")) { char nm[PATCH_NAME_LEN + 1]; patch_get_name(&s->cur, nm); return snprintf(buf, n, "%d  %s", s->program, nm); }
-    if (!strcmp(k, "bank_name")) return snprintf(buf, n, "%s", s->banks[s->cur_bank].name);
-    if (!strcmp(k, "browse_bank_name")) return snprintf(buf, n, "%s%s", s->browse_bank == s->cur_bank ? "* " : "", s->banks[s->browse_bank].name);
-    if (!strcmp(k, "patch_page_text")) return snprintf(buf, n, "PAGE %d/%d", s->browse_page + 1, (256 + PAGE_SLOTS - 1) / PAGE_SLOTS);
+    if (!strcmp(k, "bank_text")) return snprintf(buf, n, "%d  %s%s", cur_vb(s), s->banks[s->cur_bank].name, vb_suffix(cur_vb(s)));
+    if (!strcmp(k, "patch_text")) { char nm[PATCH_NAME_LEN + 1]; patch_get_name(&s->cur, nm); return snprintf(buf, n, "%d  %s", (s->program & 127) + 1, nm); }   /* 1-128 within the bank half, as the XT counts */
+    if (!strcmp(k, "bank_name")) return snprintf(buf, n, "%s%s", s->banks[s->cur_bank].name, vb_suffix(cur_vb(s)));
+    if (!strcmp(k, "browse_bank_name")) return snprintf(buf, n, "%s%s%s", browse_vb(s) == cur_vb(s) ? "* " : "", s->banks[s->browse_bank].name, vb_suffix(browse_vb(s)));
+    if (!strcmp(k, "patch_page_text")) return snprintf(buf, n, "PAGE %d/%d", s->browse_page + 1, (128 + PAGE_SLOTS - 1) / PAGE_SLOTS);
+    if (!strcmp(k, "bank_page_text")) return snprintf(buf, n, "BANKS %d/%d", s->bank_page + 1, (nvb(s) + BANK_TILES - 1) / BANK_TILES);
     if (!strncmp(k, "bank_slot_", 10)) {
-        int b = atoi(k + 10) - 1;
-        if (b < 0 || b >= s->nbanks) return snprintf(buf, n, "%s", "");
-        return snprintf(buf, n, "%s%s", b == s->browse_bank ? "> " : "", s->banks[b].name);
+        int vb = s->bank_page * BANK_TILES + atoi(k + 10) - 1;
+        if (vb < 0 || vb >= nvb(s)) return snprintf(buf, n, "%s", "");
+        return snprintf(buf, n, "%s%s%s", vb == browse_vb(s) ? "> " : "", s->banks[vb_file(vb)].name, vb_suffix(vb));
     }
     if (!strncmp(k, "patch_slot_", 11)) {
         int idx = patch_slot_index(s, atoi(k + 11));
         if (idx < 0 || idx >= 256) return snprintf(buf, n, "%s", "");
         char nm[PATCH_NAME_LEN + 1]; patch_get_name(&s->browse[idx], nm);
-        return snprintf(buf, n, "%03d %s", idx + 1, nm);
+        return snprintf(buf, n, "%03d %s", (idx & 127) + 1, nm);
     }
     if (!strcmp(k, "patch_name")) { char nm[PATCH_NAME_LEN + 1]; patch_get_name(&s->cur, nm); return snprintf(buf, n, "%s", nm); }
     int i = patch_find(k);
@@ -547,7 +574,7 @@ static float decay_tau(int v) {        /* time constant of decay and release (id
     return interp_log(t, v);
 }
 static float att_tab[128], dec_tab[128], tau_tab[128], xseg_coef[128], xseg_coef_n[128], xseg_tau_tab[128], glide_tab[128];
-static int tabs_ready;
+/* tabs_ready: declared above */
 static float xseg_tau(int t);
 static void build_env_tabs(void) {
     for (int v = 0; v < 128; v++) {
@@ -808,7 +835,7 @@ static void core(inst_t *s, float *lr) {
         int o = l ? 166 : 159;
         s->glfov[l] = lfo_tick(&s->glfo[l], p->d[o + 1], p->d[o], p->d[o + 4], p->d[o + 5]);
     }
-    if (p->d[172]) s->glfov[1] = lfo_eval(&(lfo_t){ .phase = fmodf(s->glfo[0].phase + (3.0f + (p->d[172] - 1) * 354.0f / 126.0f) / 360.0f, 1.0f) }, p->d[167], p->d[170]);
+    if (p->d[172]) s->glfov[1] = ({ lfo_t tl_ = {}; tl_.phase = fmodf(s->glfo[0].phase + (3.0f + (p->d[172] - 1) * 354.0f / 126.0f) / 360.0f, 1.0f); lfo_eval(&tl_, p->d[167], p->d[170]); });
     for (int i = 0; i < NV; i++) {
         voice_t *v = &s->v[i];
         if (v->aenv.stage == ST_REL && v->aenv.level <= 0) v->on = 0;
@@ -845,9 +872,9 @@ static void core(inst_t *s, float *lr) {
 }
 
 /* Test hook: render the 40 kHz core directly (not exported from the plugin). */
-void clementine_render40k(void *inst, float *out, int n) { for (int i = 0; i < n; i++) { float lr[2]; core(inst, lr); out[i] = lr[0]; } }
+void clementine_render40k(void *inst, float *out, int n) { for (int i = 0; i < n; i++) { float lr[2]; core((inst_t *)inst, lr); out[i] = lr[0]; } }
 
-static void gen(void *p, float *lr) { core(p, lr); }
+static void gen(void *p, float *lr) { core((inst_t *)p, lr); }
 
 /* Flush denormals to zero while rendering: on the 32-bit ARM devices VFP denormal arithmetic is very slow (filters and delay lines decay into them). */
 #if defined(__arm__) && !defined(__SOFTFP__)
@@ -863,7 +890,7 @@ static void fz_restore(unsigned old) { (void)old; }
 #endif
 
 static void render(void *p, int16_t *out, int frames) {
-    inst_t *s = p;
+    inst_t *s = (inst_t *)p;
     unsigned fpsave = fz_on();
     float buf[256];
     for (int done = 0; done < frames; ) {

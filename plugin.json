@@ -1,0 +1,16 @@
+{
+  "name": "Clementine-XT",
+  "manufacturer": "sd88me",
+  "version": "2.0.0",
+  "kind": "instrument",
+  "uid": "ClmT",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/clementine_xt-arm32.so",
+  "file64": "VST/clementine_xt-arm64.so",
+  "description": "Wavetable synthesizer in the style of the Microwave II / XT: two wavetable oscillators, 13 filter types, a 16-slot modulation matrix, arpeggiator and effects. Loads your own ROM and .syx banks.",
+  "author": "sd88me",
+  "url": "https://github.com/sd88me/mpc-vst-clementineXT",
+  "license": "GPL-3.0-only"
+}
