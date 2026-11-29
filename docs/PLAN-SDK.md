@@ -41,3 +41,4 @@ Method: ~/mpc-vst-plugins-postlaunch/docs/SDK-PORTING.md. Examples: Welle, Acid,
 - 2026-11-28: skin layout pass (`plan()` in tools/make_tui.py): the controls of a panel are spread evenly across it (a 148-high panel is one row), taller panels
   share the free height as equal gaps between rows and one knob size per page (a step bigger when every tall panel has room), the LFO frames run the full width
   (LFO 1 on LFO 2's seven columns), ARP RESET and the logo share the bottom row.
+- 2026-11-29: skin and beta checked on the Live III; the owner: "all looks good". Open: Force (arm32), a real 0.9.7 project, save and reload on a device, README/installer/release zips, an envelope/MSEG picture.
