@@ -28,6 +28,11 @@ PY
 fi
 if [ "${1:-}" = test ]; then "$here/tests/run.sh"; fi
 python3 "$SDK/tools/build.py" "$here" "${UI[@]}"
+# Sounds mode tile + Track Edit icon (MPC Plugin SDK 1.2, docs/plugin-images.md): browser_images/ -> Plugin Skins/browser_images/ (older SDK build.py does not copy them)
+if [ -d "$here/browser_images" ]; then
+  sk="$here/build/$(python3 -c 'import json,sys;m=json.load(open(sys.argv[1]));print(m["manufacturer"]+" - VST - "+m["name"])' "$here/plugin.json")/Plugin Skins"
+  mkdir -p "$sk/browser_images"; cp "$here"/browser_images/*.png "$sk/browser_images/"
+fi
 if [ "${1:-}" = test ]; then
   # a scratch plugin folder: the test's RANDOM and +FAV write next to the plugin
   scratch="$(mktemp -d)"; trap 'rm -rf "$scratch"' EXIT
